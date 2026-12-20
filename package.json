@@ -1,0 +1,22 @@
+{
+  "name": "cotton-picker",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Cotton Picker – prototipo FPS di raccolta, progressione e vendita (Three.js)",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node --test tests/*.test.js"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.4"
+  },
+  "engines": {
+    "node": ">=20.19"
+  }
+}
