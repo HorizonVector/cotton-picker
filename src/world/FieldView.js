@@ -1,19 +1,25 @@
 /**
- * FieldView – rappresentazione 3D delle piante di cotone con InstancedMesh
- * (poche draw call anche con ~900 piante e ~4500 batuffoli).
+ * FieldView – rappresentazione 3D delle piante di cotone.
  *
- * Feedback visivo dello stato di ogni pianta:
- *  - batuffoli bianchi = cotone pronto (uno per pezzo rimasto);
- *  - pianta svuotata  = cespuglio più scuro + boccioli verdi che crescono durante il cooldown;
- *  - anello giallo a terra = pianta mirata (anelli più piccoli per le piante extra dell'utensile).
+ * Prestazioni: il campo (~2.600 piante, ~13.500 batuffoli) è diviso in "chunk"
+ * di 16×16 m; ogni chunk ha due InstancedMesh (scheletri e batuffoli), così il
+ * frustum culling scarta ciò che è fuori dall'inquadratura e il LOD usa batuffoli
+ * semplificati per i chunk lontani.
+ *
+ * Feedback visivo:
+ *  - un batuffolo raccolto si rimpicciolisce e vola verso il giocatore (particelle);
+ *  - quando la pianta è vuota sparisce con un'animazione (si torce, si abbassa
+ *    e svanisce nel terreno con uno sbuffo di fibre);
+ *  - anello luminoso a terra sotto la pianta mirata.
  */
 import * as THREE from 'three';
 import { mulberry32 } from '../logic/random.js';
+import { buildPlantSkeleton, buildBoll } from './plantModels.js';
 
-const BOLL_READY = new THREE.Color(0xffffff);
-const BOLL_BUD = new THREE.Color(0x8fbf5a);
-const BUSH_FULL = new THREE.Color(0x3f7a2a);
-const BUSH_EMPTY = new THREE.Color(0x5b6b2c);
+const CHUNK = 16;
+const SKELETON_VARIANTS = 3;
+const VANISH_TIME = 0.9;
+const POP_TIME = 0.2;
 
 export class FieldView {
   constructor(scene, field) {
@@ -22,145 +28,205 @@ export class FieldView {
     this.group = new THREE.Group();
     scene.add(this.group);
 
-    // Indici globali: offset per area.
-    this.plantOffset = [];
-    this.bollOffset = [];
-    let plants = 0, bolls = 0;
-    field.areas.forEach((a) => {
-      this.plantOffset.push(plants);
-      this.bollOffset.push(bolls);
-      plants += a.count;
-      bolls += a.count * a.def.stock;
-    });
-    this.totalPlants = plants;
+    // Geometrie condivise.
+    this.skeletons = [];
+    for (let v = 0; v < SKELETON_VARIANTS; v++) this.skeletons.push(buildPlantSkeleton(101 + v * 17, 7));
+    this.bollHigh = buildBoll('high');
+    this.bollLow = buildBoll('low');
+    this.material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, side: THREE.DoubleSide });
+    this.bollMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, emissive: 0x0d0d0c });
 
-    const stemGeo = new THREE.CylinderGeometry(0.05, 0.08, 0.9, 5);
-    stemGeo.translate(0, 0.45, 0);
-    const bushGeo = new THREE.IcosahedronGeometry(0.55, 0);
-    bushGeo.scale(1, 0.85, 1);
-    bushGeo.translate(0, 0.85, 0);
-    const bollGeo = new THREE.IcosahedronGeometry(0.15, 1);
-
-    this.stems = new THREE.InstancedMesh(stemGeo, new THREE.MeshStandardMaterial({ color: 0x5a4022 }), plants);
-    this.bushes = new THREE.InstancedMesh(bushGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: true, roughness: 0.9 }), plants);
-    this.bolls = new THREE.InstancedMesh(bollGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, emissive: 0x222222 }), bolls);
-    this.bushes.castShadow = true;
-    this.bushes.receiveShadow = true;
-    this.bolls.castShadow = true;
-    this.group.add(this.stems, this.bushes, this.bolls);
-
-    // Dati statici per pianta: posizione, rotazione, scala, offset dei batuffoli.
-    this.plantData = field.areas.map((area, a) => {
-      const rng = mulberry32((field.seed + a * 7919) >>> 0);
-      const out = [];
-      for (let i = 0; i < area.count; i++) {
-        const x = area.positions[i * 2], z = area.positions[i * 2 + 1];
-        const rot = rng() * Math.PI * 2;
-        const scale = 0.85 + rng() * 0.35;
-        const slots = [];
-        for (let k = 0; k < area.def.stock; k++) {
-          const ang = rot + (k / area.def.stock) * Math.PI * 2;
-          const r = (0.38 + rng() * 0.12) * scale;
-          slots.push(new THREE.Vector3(x + Math.cos(ang) * r, (0.75 + (k % 3) * 0.17 + rng() * 0.08) * scale, z + Math.sin(ang) * r));
-        }
-        out.push({ x, z, rot, scale, slots });
-      }
-      return out;
-    });
-
-    /** Piante in ricrescita da animare (chiave a*100000+i), riempito da updatePlant(). */
-    this.regrowing = new Set();
-
+    // ---- Dati per pianta + assegnazione ai chunk ----
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
-    const up = new THREE.Vector3(0, 1, 0);
     const s = new THREE.Vector3();
     const p = new THREE.Vector3();
+    const up = new THREE.Vector3(0, 1, 0);
+    this.plantData = [];
+    const chunkMap = new Map();
     field.areas.forEach((area, a) => {
+      const rng = mulberry32((field.seed + a * 7919) >>> 0);
+      const list = [];
       for (let i = 0; i < area.count; i++) {
-        const d = this.plantData[a][i];
-        q.setFromAxisAngle(up, d.rot);
-        m.compose(p.set(d.x, 0, d.z), q, s.setScalar(d.scale));
-        const gi = this.plantOffset[a] + i;
-        this.stems.setMatrixAt(gi, m);
-        this.bushes.setMatrixAt(gi, m);
-        this.updatePlant(a, i, false);
+        const x = area.positions[i * 2], z = area.positions[i * 2 + 1];
+        const variant = Math.floor(rng() * SKELETON_VARIANTS);
+        const rot = rng() * Math.PI * 2;
+        const scale = 0.85 + rng() * 0.3;
+        // Leggera inclinazione: le piante vere non sono perfettamente dritte.
+        q.setFromEuler(new THREE.Euler((rng() - 0.5) * 0.12, rot, (rng() - 0.5) * 0.12));
+        const matrix = new THREE.Matrix4().compose(p.set(x, 0, z), q.clone(), s.setScalar(scale));
+        const slots = this.skeletons[variant].slots;
+        const bolls = [];
+        let cx = 0, cy = 0, cz = 0;
+        for (let k = 0; k < area.def.stock; k++) {
+          const local = slots[k % slots.length];
+          const world = local.clone().applyMatrix4(matrix);
+          cx += world.x; cy += world.y; cz += world.z;
+          const bq = new THREE.Quaternion().setFromEuler(new THREE.Euler((rng() - 0.5) * 0.6, rng() * 6.28, (rng() - 0.5) * 0.6));
+          bolls.push(new THREE.Matrix4().compose(world, bq, new THREE.Vector3().setScalar(scale * (1.05 + rng() * 0.25))));
+        }
+        const n = area.def.stock;
+        const d = { a, i, x, z, scale, variant, matrix, bolls, center: new THREE.Vector3(cx / n, cy / n, cz / n), q: q.clone() };
+        const key = `${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`;
+        if (!chunkMap.has(key)) chunkMap.set(key, []);
+        chunkMap.get(key).push(d);
+        list.push(d);
       }
+      this.plantData.push(list);
     });
-    this._flush();
 
-    // Indicatori di mira.
-    const ringGeo = new THREE.RingGeometry(0.75, 0.95, 32);
+    // ---- Creazione dei chunk ----
+    this.chunks = [];
+    for (const [key, plants] of chunkMap) {
+      const [kx, kz] = key.split(',').map(Number);
+      const chunk = { center: new THREE.Vector3((kx + 0.5) * CHUNK, 0.5, (kz + 0.5) * CHUNK), skel: [], bolls: null, lowDetail: null };
+      // Uno scheletro per variante presente nel chunk.
+      for (let v = 0; v < SKELETON_VARIANTS; v++) {
+        const ofVariant = plants.filter((d) => d.variant === v);
+        if (!ofVariant.length) continue;
+        const mesh = new THREE.InstancedMesh(this.skeletons[v].geometry, this.material, ofVariant.length);
+        ofVariant.forEach((d, idx) => {
+          mesh.setMatrixAt(idx, d.matrix);
+          d.skelMesh = mesh;
+          d.skelIndex = idx;
+        });
+        mesh.receiveShadow = true;
+        chunk.skel.push(mesh);
+        this.group.add(mesh);
+      }
+      const nBolls = plants.reduce((sum, d) => sum + d.bolls.length, 0);
+      const bm = new THREE.InstancedMesh(this.bollHigh, this.bollMaterial, nBolls);
+      let b = 0;
+      for (const d of plants) {
+        d.chunk = chunk;
+        d.bollStart = b;
+        for (const bmx of d.bolls) bm.setMatrixAt(b++, bmx);
+      }
+      chunk.bolls = bm;
+      this.group.add(bm);
+      this.chunks.push(chunk);
+    }
+
+    // Stato iniziale (piante esaurite nascoste, batuffoli mancanti nascosti).
+    this._zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    field.areas.forEach((area, a) => {
+      for (let i = 0; i < area.count; i++) this._applyStock(this.plantData[a][i], area.stock[i]);
+    });
+    for (const c of this.chunks) {
+      for (const mesh of [...c.skel, c.bolls]) {
+        mesh.instanceMatrix.needsUpdate = true;
+        mesh.computeBoundingSphere();
+      }
+    }
+
+    // ---- Indicatori di mira ----
+    const ringGeo = new THREE.RingGeometry(0.42, 0.55, 40);
     ringGeo.rotateX(-Math.PI / 2);
-    this.ringMat = new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.9, depthWrite: false });
+    this.ringMat = new THREE.MeshBasicMaterial({ color: 0xfff3a0, transparent: true, opacity: 0.9, depthWrite: false });
     this.mainRing = new THREE.Mesh(ringGeo, this.ringMat);
     this.mainRing.visible = false;
+    this.mainRing.renderOrder = 2;
     this.extraRings = [];
     for (let i = 0; i < 4; i++) {
-      const r = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xfff1a8, transparent: true, opacity: 0.5, depthWrite: false }));
-      r.scale.setScalar(0.7);
+      const r = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xfff8d0, transparent: true, opacity: 0.45, depthWrite: false }));
+      r.scale.setScalar(0.75);
       r.visible = false;
       this.extraRings.push(r);
     }
     this.scene.add(this.mainRing, ...this.extraRings);
 
-    this._regrowTimer = 0;
+    this.popping = [];   // { d, k, t }
+    this.vanishing = []; // { d, t }
+    this.lodDistance = 30;
+    this.alwaysLow = false;
+    this.onVanishStart = null; // callback(d) per particelle
   }
 
-  /** Posizione della pianta (centro dei batuffoli) per mira e particelle. */
+  /** Nasconde i batuffoli già raccolti e la pianta se esaurita. */
+  _applyStock(d, stock) {
+    if (stock === 0) d.skelMesh.setMatrixAt(d.skelIndex, this._zero);
+    for (let k = 0; k < d.bolls.length; k++) {
+      d.chunk.bolls.setMatrixAt(d.bollStart + k, k < stock ? d.bolls[k] : this._zero);
+    }
+  }
+
   plantCenter(a, i, target = new THREE.Vector3()) {
-    const d = this.plantData[a][i];
-    return target.set(d.x, 0.95 * d.scale, d.z);
+    return target.copy(this.plantData[a][i].center);
   }
 
-  /** Aggiorna batuffoli e colore del cespuglio di una pianta. */
-  updatePlant(a, i, flush = true) {
-    const area = this.field.areas[a];
+  /** Chiamato dopo una raccolta: anima i batuffoli tolti e, se vuota, la scomparsa. */
+  onHarvest(a, i, previousStock, newStock) {
     const d = this.plantData[a][i];
-    const stock = area.stock[i];
-    const gi = this.plantOffset[a] + i;
-    this.bushes.setColorAt(gi, stock > 0 ? BUSH_FULL : BUSH_EMPTY);
-    const progress = this.field.regrowProgress(a, i);
+    for (let k = newStock; k < previousStock; k++) this.popping.push({ d, k, t: 0 });
+    if (newStock === 0) {
+      this.vanishing.push({ d, t: 0 });
+      this.onVanishStart?.(d);
+    }
+  }
+
+  setQuality(preset) {
+    this.alwaysLow = preset.plantDetail === 'low';
+    this.lodDistance = preset.plantLod;
+    for (const c of this.chunks) {
+      c.bolls.castShadow = preset.plantShadows;
+      for (const s of c.skel) s.castShadow = preset.plantShadows;
+    }
+  }
+
+  update(dt, time, camera) {
+    // Batuffoli che "saltano via".
     const m = new THREE.Matrix4();
-    const scl = new THREE.Vector3();
-    const q = new THREE.Quaternion();
-    for (let k = 0; k < area.def.stock; k++) {
-      const bi = this.bollOffset[a] + i * area.def.stock + k;
-      let sc, col;
-      if (stock > 0) {
-        sc = k < stock ? d.scale : 0;
-        col = BOLL_READY;
+    const pos = new THREE.Vector3(), quat = new THREE.Quaternion(), scl = new THREE.Vector3();
+    const touched = new Set();
+    this.popping = this.popping.filter((pp) => {
+      pp.t += dt;
+      const k = Math.min(1, pp.t / POP_TIME);
+      pp.d.bolls[pp.k].decompose(pos, quat, scl);
+      if (k >= 1) {
+        pp.d.chunk.bolls.setMatrixAt(pp.d.bollStart + pp.k, this._zero);
       } else {
-        // Cooldown: i boccioli verdi crescono e schiariscono verso il bianco.
-        sc = d.scale * (0.25 + 0.55 * progress);
-        col = BOLL_BUD.clone().lerp(BOLL_READY, progress * progress);
+        pos.y += k * 0.25;
+        scl.multiplyScalar(1 + k * 0.4 - k * k * 1.4);
+        m.compose(pos, quat, scl);
+        pp.d.chunk.bolls.setMatrixAt(pp.d.bollStart + pp.k, m);
       }
-      m.compose(d.slots[k], q, scl.setScalar(sc));
-      this.bolls.setMatrixAt(bi, m);
-      this.bolls.setColorAt(bi, col);
-    }
-    if (stock === 0) this.regrowing.add(a * 100000 + i);
-    else this.regrowing.delete(a * 100000 + i);
-    if (flush) this._flush();
-  }
+      touched.add(pp.d.chunk.bolls);
+      return k < 1;
+    });
 
-  _flush() {
-    this.bolls.instanceMatrix.needsUpdate = true;
-    if (this.bolls.instanceColor) this.bolls.instanceColor.needsUpdate = true;
-    if (this.bushes.instanceColor) this.bushes.instanceColor.needsUpdate = true;
-  }
+    // Piante che spariscono: si torcono, si abbassano e si rimpiccioliscono.
+    this.vanishing = this.vanishing.filter((v) => {
+      v.t += dt;
+      const k = Math.min(1, v.t / VANISH_TIME);
+      const d = v.d;
+      if (k >= 1) {
+        d.skelMesh.setMatrixAt(d.skelIndex, this._zero);
+      } else {
+        const e = k * k;
+        const twist = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), e * 2.5);
+        const wobble = Math.sin(k * 30) * 0.06 * (1 - k);
+        m.compose(
+          pos.set(d.x, -e * 0.5, d.z),
+          twist.multiply(d.q).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(wobble, 0, wobble))),
+          scl.set(d.scale * (1 + k * 0.15) * (1 - e), d.scale * (1 - e), d.scale * (1 + k * 0.15) * (1 - e)),
+        );
+        d.skelMesh.setMatrixAt(d.skelIndex, m);
+      }
+      touched.add(d.skelMesh);
+      return k < 1;
+    });
+    for (const mesh of touched) mesh.instanceMatrix.needsUpdate = true;
 
-  /** Aggiorna (a bassa frequenza) l'animazione delle piante in ricrescita. */
-  update(dt, time) {
-    this._regrowTimer += dt;
-    if (this._regrowTimer > 0.25 && this.regrowing.size) {
-      this._regrowTimer = 0;
-      for (const key of [...this.regrowing]) this.updatePlant(Math.floor(key / 100000), key % 100000, false);
-      this._flush();
+    // LOD dei batuffoli per chunk.
+    if (camera) {
+      const cp = camera.position;
+      for (const c of this.chunks) {
+        const far = this.alwaysLow || Math.hypot(c.center.x - cp.x, c.center.z - cp.z) > this.lodDistance;
+        const geo = far ? this.bollLow : this.bollHigh;
+        if (c.bolls.geometry !== geo) c.bolls.geometry = geo;
+      }
     }
-    if (this.mainRing.visible) {
-      this.ringMat.opacity = 0.6 + Math.sin(time * 8) * 0.3;
-    }
+    if (this.mainRing.visible) this.ringMat.opacity = 0.55 + Math.sin(time * 7) * 0.3;
   }
 
   setTargets(targets, progress) {
@@ -169,29 +235,24 @@ export class FieldView {
     if (!targets || !targets.length) return;
     const [a, i] = targets[0];
     const d = this.plantData[a][i];
-    this.mainRing.position.set(d.x, 0.03, d.z);
-    this.mainRing.scale.setScalar(1 - progress * 0.35);
+    this.mainRing.position.set(d.x, 0.04, d.z);
+    this.mainRing.scale.setScalar(1 - progress * 0.3);
     this.mainRing.visible = true;
     for (let t = 1; t < targets.length && t - 1 < this.extraRings.length; t++) {
-      const [ea, ei] = targets[t];
-      const ed = this.plantData[ea][ei];
+      const ed = this.plantData[targets[t][0]][targets[t][1]];
       const r = this.extraRings[t - 1];
-      r.position.set(ed.x, 0.03, ed.z);
+      r.position.set(ed.x, 0.04, ed.z);
       r.visible = true;
     }
   }
 
-  setShadows(enabled) {
-    this.bushes.castShadow = enabled;
-    this.bolls.castShadow = enabled;
-  }
-
   dispose() {
     this.scene.remove(this.group, this.mainRing, ...this.extraRings);
-    for (const mesh of [this.stems, this.bushes, this.bolls]) {
-      mesh.geometry.dispose();
-      mesh.material.dispose();
-      mesh.dispose();
-    }
+    for (const c of this.chunks) for (const mesh of [...c.skel, c.bolls]) mesh.dispose();
+    for (const s of this.skeletons) s.geometry.dispose();
+    this.bollHigh.dispose();
+    this.bollLow.dispose();
+    this.material.dispose();
+    this.bollMaterial.dispose();
   }
 }

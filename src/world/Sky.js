@@ -1,0 +1,100 @@
+/**
+ * Sky – cielo a gradiente con alone del sole e nuvole stilizzate "a batuffolo".
+ * Il cielo serve anche come sorgente per la mappa d'ambiente (riflessi/IBL)
+ * nelle qualità Media e Alta.
+ */
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mulberry32 } from '../logic/random.js';
+
+export const SKY_ZENITH = new THREE.Color(0x2f86e8);
+export const SKY_HORIZON = new THREE.Color(0xcfeeff);
+export const SUN_DIR = new THREE.Vector3(0.45, 0.62, 0.32).normalize();
+
+export function createSkyDome(radius = 1400) {
+  const mat = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+    uniforms: {
+      uZenith: { value: SKY_ZENITH.clone() },
+      uHorizon: { value: SKY_HORIZON.clone() },
+      uSunDir: { value: SUN_DIR.clone() },
+    },
+    vertexShader: /* glsl */ `
+      varying vec3 vDir;
+      void main() {
+        vDir = normalize(position);
+        vec4 p = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * p;
+        gl_Position.z = gl_Position.w; // sempre sullo sfondo
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uZenith; uniform vec3 uHorizon; uniform vec3 uSunDir;
+      varying vec3 vDir;
+      void main() {
+        vec3 d = normalize(vDir);
+        float h = max(d.y, 0.0);
+        vec3 col = mix(uHorizon, uZenith, pow(h, 0.55));
+        // Fascia calda e luminosa vicino all'orizzonte.
+        col = mix(col, vec3(1.0, 0.97, 0.9), pow(1.0 - h, 12.0) * 0.35);
+        float s = max(dot(d, normalize(uSunDir)), 0.0);
+        col += vec3(1.0, 0.92, 0.7) * (pow(s, 900.0) * 6.0 + pow(s, 40.0) * 0.25 + pow(s, 6.0) * 0.08);
+        if (d.y < 0.0) col = mix(uHorizon, uHorizon * 0.9, min(-d.y * 4.0, 1.0));
+        gl_FragColor = vec4(col, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(radius, 48, 24), mat);
+  dome.frustumCulled = false;
+  dome.renderOrder = -10;
+  return dome;
+}
+
+/** Nuvole: ogni nuvola è un gruppo di sfere unite, base piatta, istanziate. */
+export function createClouds(count = 24, seed = 3) {
+  const rng = mulberry32(seed);
+  const parts = [];
+  const blobs = 9;
+  for (let i = 0; i < blobs; i++) {
+    const r = 10 + rng() * 9;
+    const g = new THREE.IcosahedronGeometry(r, 2);
+    const x = (i - blobs / 2) * 9 + (rng() - 0.5) * 6;
+    const y = Math.sin((i / (blobs - 1)) * Math.PI) * 9 + rng() * 4;
+    g.translate(x, y, (rng() - 0.5) * 12);
+    parts.push(g);
+  }
+  const geo = mergeGeometries(parts.map((g) => { g.deleteAttribute('uv'); return g; }));
+  // Base appiattita come i cumuli veri.
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) if (pos.getY(i) < -2) pos.setY(i, -2 + (pos.getY(i) + 2) * 0.25);
+  geo.computeVertexNormals();
+  // Ombreggiatura "dipinta": bianco sopra, grigio-azzurro sotto (niente riflessi verdi dal suolo).
+  const nrm = geo.attributes.normal;
+  const col = [];
+  const top = new THREE.Color(0xffffff), bottom = new THREE.Color(0xb9c9de), c = new THREE.Color();
+  for (let i = 0; i < nrm.count; i++) {
+    const t = THREE.MathUtils.smoothstep(nrm.getY(i), -0.4, 0.7);
+    c.copy(bottom).lerp(top, t);
+    col.push(c.r, c.g, c.b);
+  }
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  const mat = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false });
+  const mesh = new THREE.InstancedMesh(geo, mat, count);
+  const m = new THREE.Matrix4();
+  for (let i = 0; i < count; i++) {
+    const ang = rng() * Math.PI * 2;
+    const dist = 380 + rng() * 650;
+    const s = 0.7 + rng() * 1.3;
+    m.compose(
+      new THREE.Vector3(Math.cos(ang) * dist, 150 + rng() * 140, Math.sin(ang) * dist),
+      new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rng() * Math.PI),
+      new THREE.Vector3(s, s * (0.75 + rng() * 0.3), s),
+    );
+    mesh.setMatrixAt(i, m);
+  }
+  mesh.frustumCulled = false;
+  mesh.userData.total = count;
+  return mesh;
+}

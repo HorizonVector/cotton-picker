@@ -3,7 +3,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AREAS, upgradeCost, UPGRADES } from '../src/config/balance.js';
+import { AREAS, TOOLS, TOOL_MAX_LEVEL, TOTAL_COTTON, upgradeCost, UPGRADES, toolSpeed, COTTON_PRICE } from '../src/config/balance.js';
 import { EventBus } from '../src/core/EventBus.js';
 import { StateMachine, GameState } from '../src/core/StateMachine.js';
 import { Backpack } from '../src/logic/Backpack.js';
@@ -15,12 +15,23 @@ import { sanitizeSettings, loadSettings, saveSettings, DEFAULT_SETTINGS } from '
 const newSession = (seed = 42) => {
   const bus = new EventBus();
   const events = [];
-  for (const t of ['harvest', 'backpackFull', 'sold', 'keyEarned', 'areaUnlocked', 'fieldCompleted', 'upgradeBought'])
+  for (const t of ['harvest', 'backpackFull', 'sold', 'gateReady', 'areaUnlocked', 'fieldCompleted', 'upgradeBought', 'toolUpgraded'])
     bus.on(t, (p) => events.push([t, p]));
   return { s: GameSession.newGame(bus, seed), events, bus };
 };
 
-test('il campo è deterministico dal seme e ogni area ha il numero di piante previsto', () => {
+/** Raccoglie tutto il cotone dell'area `a` vendendo quando serve. */
+function harvestArea(s, a, limit = Infinity) {
+  const area = s.field.areas[a];
+  for (let i = 0; i < area.count && s.collected < limit; i++) {
+    while (area.stock[i] > 0 && s.collected < limit) {
+      if (s.backpack.isFull(s.stats.capacity)) s.sell();
+      s.harvestCycle([[a, i]]);
+    }
+  }
+}
+
+test('il campo è deterministico, fitto e con il numero di piante previsto', () => {
   AREAS.forEach((def, i) => {
     const a = generatePlantPositions(i, 123);
     const b = generatePlantPositions(i, 123);
@@ -28,42 +39,50 @@ test('il campo è deterministico dal seme e ogni area ha il numero di piante pre
     assert.equal(a.length / 2, def.plants, `area ${def.id}`);
     for (let k = 0; k < a.length; k += 2) assert.equal(areaIndexAt(a[k], a[k + 1]), i);
   });
+  // Piante vicine: la maggior parte ha un vicino entro 1 m (file fitte).
+  const p = generatePlantPositions(0, 5);
+  let close = 0;
+  for (let i = 0; i < p.length; i += 2) {
+    for (let j = 0; j < p.length; j += 2) {
+      if (i !== j && Math.hypot(p[i] - p[j], p[i + 1] - p[j + 1]) < 1) { close++; break; }
+    }
+  }
+  assert.ok(close / (p.length / 2) > 0.9);
 });
 
-test('le aree sono progressivamente più grandi', () => {
+test('aree progressivamente più grandi e circa il triplo delle piante della v1', () => {
   for (let i = 1; i < AREAS.length; i++) {
     assert.ok(AREAS[i].half > AREAS[i - 1].half);
     assert.ok(AREAS[i].plants > AREAS[i - 1].plants);
   }
+  assert.deepEqual(AREAS.map((a) => a.plants), [210, 450, 780, 1200]);
 });
 
-test('lo zaino non supera mai la capienza', () => {
+test('lo zaino non supera mai la capienza e ogni pezzo vale 1 $', () => {
   const bp = new Backpack();
-  assert.equal(bp.add(1, 15, 20), 15);
-  assert.equal(bp.add(2, 15, 20), 5);
-  assert.equal(bp.total, 20);
+  assert.equal(bp.add(15, 20), 15);
+  assert.equal(bp.add(15, 20), 5);
   assert.ok(bp.isFull(20));
-  assert.equal(bp.add(1, 3, 20), 0);
-  assert.equal(bp.value(0), 15 * 2 + 5 * 4);
+  assert.equal(bp.add(3, 20), 0);
+  assert.equal(COTTON_PRICE, 1);
+  assert.equal(bp.value(0), 20);
+  assert.equal(bp.value(0.1), 22);
 });
 
-test('raccolta: stock, cooldown di ricrescita e ricrescita', () => {
+test('il cotone non ricresce: una pianta svuotata resta esaurita', () => {
   const f = new FieldState(1);
   const stock = AREAS[0].stock;
-  assert.equal(f.harvest(0, 0, 1), 1);
-  assert.equal(f.areas[0].stock[0], stock - 1);
-  assert.equal(f.harvest(0, 0, 99), stock - 1);
-  assert.equal(f.areas[0].regrow[0], AREAS[0].regrowTime);
-  assert.equal(f.harvest(0, 0, 1), 0, 'pianta vuota');
-  const regrown = f.update(AREAS[0].regrowTime + 0.01);
-  assert.deepEqual(regrown, [[0, 0]]);
-  assert.equal(f.areas[0].stock[0], stock);
+  assert.deepEqual(f.harvest(0, 0, 1), { taken: 1, depleted: false });
+  assert.deepEqual(f.harvest(0, 0, 99), { taken: stock - 1, depleted: true });
+  assert.ok(f.isDepleted(0, 0));
+  assert.equal(f.harvest(0, 0, 1).taken, 0);
+  assert.equal(f.collected, stock);
 });
 
 test('zaino pieno durante la raccolta: prende solo ciò che entra, il resto resta sulla pianta', () => {
   const { s, events } = newSession();
-  s.backpack.add(1, s.stats.capacity - 1, s.stats.capacity); // manca 1 posto
-  s.upgrades.levels.yield = 2; s._refreshStats();            // 3 per ciclo
+  s.backpack.add(s.stats.capacity - 1, s.stats.capacity);
+  s.upgrades.levels.yield = 2; s._refreshStats(); // 3 per ciclo
   const r = s.harvestCycle([[0, 0]]);
   assert.equal(r.added, 1);
   assert.ok(r.full);
@@ -71,16 +90,14 @@ test('zaino pieno durante la raccolta: prende solo ciò che entra, il resto rest
   assert.ok(events.some(([t]) => t === 'backpackFull'));
   const r2 = s.harvestCycle([[0, 1]]);
   assert.ok(r2.blocked);
-  assert.equal(s.field.areas[0].stock[1], AREAS[0].stock, 'pianta intatta se lo zaino è pieno');
+  assert.equal(s.field.areas[0].stock[1], AREAS[0].stock);
 });
 
 test('vendita, upgrade con costi crescenti e saldo insufficiente', () => {
   const { s } = newSession();
   s.harvestCycle([[0, 0]]);
-  const sold = s.sell();
-  assert.equal(sold.units, 1);
-  assert.equal(s.money, AREAS[0].price);
-  assert.equal(s.backpack.total, 0);
+  assert.equal(s.sell().value, 1);
+  assert.equal(s.money, 1);
   assert.equal(s.buyUpgrade('capacity').reason, 'money');
   s.money = 10_000;
   const c0 = upgradeCost('capacity', 0), c1 = upgradeCost('capacity', 1);
@@ -92,37 +109,47 @@ test('vendita, upgrade con costi crescenti e saldo insufficiente', () => {
   assert.equal(s.buyUpgrade('capacity').reason, 'max');
 });
 
-test('utensili: acquisto, equipaggiamento e impatto sulle statistiche', () => {
+test('utensili: un utensile potenziato al massimo non supera mai il successivo', () => {
+  for (let i = 1; i < TOOLS.length; i++) {
+    assert.ok(toolSpeed(TOOLS[i - 1], TOOL_MAX_LEVEL) < toolSpeed(TOOLS[i], 0), TOOLS[i].id);
+    assert.ok(TOOLS[i].speed > 1, 'ogni utensile è meglio delle mani');
+  }
+});
+
+test('utensili: acquisto, equipaggiamento, potenziamento', () => {
   const { s } = newSession();
   const t0 = s.stats.harvestTime;
   assert.equal(s.buyTool('shears').reason, 'money');
-  s.money = 1000;
+  assert.equal(s.upgradeTool('shears').reason, 'notOwned');
+  s.money = 5000;
   assert.ok(s.buyTool('shears').ok);
   assert.equal(s.toolbox.equipped, 'shears');
-  assert.ok(s.stats.harvestTime < t0);
-  assert.equal(s.stats.yieldPerCycle, 2);
-  assert.equal(s.buyTool('shears').reason, 'owned');
+  const t1 = s.stats.harvestTime;
+  assert.ok(t1 < t0);
+  assert.ok(s.upgradeTool('shears').ok);
+  assert.ok(s.stats.harvestTime < t1);
+  for (let i = 1; i < TOOL_MAX_LEVEL; i++) s.upgradeTool('shears');
+  assert.equal(s.upgradeTool('shears').reason, 'max');
   assert.ok(s.equipTool('hands').ok);
   assert.equal(s.stats.harvestTime, t0);
   assert.equal(s.equipTool('harvester').reason, 'notOwned');
 });
 
-test('completare un area assegna la chiave; la chiave sblocca il cancello', () => {
+test('il cotone raccolto si accumula e apre il cancello successivo', () => {
   const { s, events } = newSession();
-  s.upgrades.levels.capacity = 15; s._refreshStats();
-  assert.equal(s.useKey(2).reason, 'noKey');
-  const need = Math.ceil(AREAS[0].plants * AREAS[0].completion);
-  for (let i = 0; i < need; i++) {
-    s.harvestCycle([[0, i]]);
-    if (s.backpack.total > 100) s.sell();
-  }
-  assert.ok(s.keys.has(2));
-  assert.ok(events.some(([t, p]) => t === 'keyEarned' && p.areaId === 2));
-  assert.equal(s.useKey(3).reason, 'previousLocked');
-  assert.ok(s.useKey(2).ok);
-  assert.ok(s.unlocked.has(2));
+  s.upgrades.levels.capacity = 10; s._refreshStats();
+  const need = AREAS[1].unlockAt;
+  assert.equal(s.openGate(2).reason, 'notEnough');
+  harvestArea(s, 0, need - 1);
+  assert.ok(!s.canOpen(2));
+  assert.equal(s.gateProgress(2).collected, need - 1);
+  harvestArea(s, 0, need);
+  assert.ok(s.canOpen(2));
+  assert.ok(events.some(([t, p]) => t === 'gateReady' && p.areaId === 2));
+  assert.equal(s.openGate(3).reason, 'previousLocked');
+  assert.ok(s.openGate(2).ok);
   assert.equal(s.boundsHalf, AREAS[1].half);
-  assert.ok(!s.keys.has(2), 'la chiave viene consumata');
+  assert.equal(s.openGate(2).reason, 'already');
 });
 
 test('non si raccoglie in aree bloccate', () => {
@@ -130,14 +157,26 @@ test('non si raccoglie in aree bloccate', () => {
   assert.equal(s.harvestCycle([[1, 0]]).added, 0);
 });
 
+test('percentuale globale e vittoria quando tutto il cotone è raccolto', () => {
+  const { s, events } = newSession(3);
+  assert.equal(s.field.total, TOTAL_COTTON);
+  s.upgrades.levels.capacity = 10; s._refreshStats();
+  for (let a = 0; a < AREAS.length; a++) {
+    if (a > 0) assert.ok(s.openGate(AREAS[a].id).ok, `cancello ${a + 1}`);
+    harvestArea(s, a);
+  }
+  assert.equal(s.globalProgress, 1);
+  assert.ok(s.victory);
+  assert.ok(events.some(([t]) => t === 'fieldCompleted'));
+});
+
 test('salvataggio/caricamento: round-trip completo e slot occupato', () => {
   const storage = new MemoryStorage();
   const saves = new SaveSystem(storage, 3);
   const { s, bus } = newSession(7);
-  s.money = 500; s.buyTool('gloves'); s.buyUpgrade('radius');
-  s.harvestCycle([[0, 3]]); s.harvestCycle([[0, 3]]);
+  s.money = 500; s.buyTool('gloves'); s.upgradeTool('gloves'); s.buyUpgrade('radius');
+  s.harvestCycle([[0, 3]]); s.harvestCycle([[0, 3]]); s.harvestCycle([[0, 3]]);
   s.player = { x: 4, y: 0, z: -12, yaw: 1.2, pitch: -0.3 };
-  s.update(2);
   assert.ok(s.dirty);
   assert.ok(saves.save(1, s).ok);
   assert.ok(!s.dirty);
@@ -149,14 +188,15 @@ test('salvataggio/caricamento: round-trip completo e slot occupato', () => {
   const s2 = new GameSession(bus, JSON.parse(JSON.stringify(data)));
   assert.deepEqual(s2.serialize(), s.serialize());
   assert.equal(s2.toolbox.equipped, 'gloves');
+  assert.equal(s2.toolbox.level('gloves'), 1);
+  assert.ok(s2.field.isDepleted(0, 3));
+  assert.equal(s2.collected, s.collected);
   assert.deepEqual(s2.player, s.player);
-
   const list = saves.list();
-  assert.equal(list.length, 3);
   assert.ok(!list[0].empty && list[1].empty);
 });
 
-test('slot corrotto e versione futura vengono gestiti', () => {
+test('slot corrotto, versione futura e versione vecchia vengono gestiti', () => {
   const storage = new MemoryStorage();
   const saves = new SaveSystem(storage, 3);
   storage.setItem(saves.key(2), '{non json');
@@ -164,14 +204,16 @@ test('slot corrotto e versione futura vengono gestiti', () => {
   assert.ok(saves.list()[1].corrupted);
   storage.setItem(saves.key(3), JSON.stringify({ version: 999, data: {} }));
   assert.equal(saves.load(3).error, 'version');
-  assert.equal(saves.load(1).error, 'empty');
+  storage.setItem(saves.key(1), JSON.stringify({ version: 1, meta: {}, data: {} }));
+  assert.equal(saves.load(1).error, 'oldVersion');
+  assert.ok(saves.list()[0].outdated);
 });
 
 test('impostazioni: sanitizzazione e persistenza', () => {
   const st = new MemoryStorage();
   assert.deepEqual(loadSettings(st), { ...DEFAULT_SETTINGS });
   const bad = sanitizeSettings({ quality: 'ultra', fpsCap: 77, sensitivity: 99, vsync: 'si' });
-  assert.equal(bad.quality, 'medium');
+  assert.equal(bad.quality, DEFAULT_SETTINGS.quality);
   assert.equal(bad.fpsCap, 60);
   assert.equal(bad.sensitivity, 3);
   assert.equal(bad.vsync, true);

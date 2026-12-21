@@ -61,6 +61,7 @@ export class SaveSystem {
         slot: s,
         empty: save === null,
         corrupted: !!save?.corrupted,
+        outdated: !!save && !save.corrupted && save.version !== SAVE_VERSION,
         meta: save && !save.corrupted ? save.meta : null,
       });
     }
@@ -86,6 +87,7 @@ export class SaveSystem {
         areaId: area.id,
         areaName: area.name,
         money: session.money,
+        progress: Math.round(session.globalProgress * 1000) / 10,
         playTime: Math.round(session.playTime),
       },
       data: session.serialize(),
@@ -106,6 +108,7 @@ export class SaveSystem {
     if (save === null) return { error: 'empty' };
     if (save.corrupted) return { error: 'corrupted' };
     if (save.version > SAVE_VERSION) return { error: 'version' };
+    if (save.version < SAVE_VERSION) return { error: 'oldVersion' };
     return { data: save.data, meta: save.meta };
   }
 

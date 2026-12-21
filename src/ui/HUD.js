@@ -15,12 +15,19 @@ export class HUD {
     this.bagLabel = h('div', { class: 'label' });
     this.bagFill = h('div');
     this.bag = h('div', { class: 'hud-box hud-bag' }, this.bagLabel, h('div', { class: 'bar' }, this.bagFill));
+    this.bagTool = h('div', { class: 'tool-line' });
+    this.bag.append(this.bagTool);
     this.areaTitle = h('strong');
     this.areaText = h('div');
     this.areaFill = h('div');
     this.keys = h('div', { class: 'keys' });
     this.area = h('div', { class: 'hud-box hud-area' }, this.areaTitle, this.areaText, h('div', { class: 'bar' }, this.areaFill), this.keys);
-    this.tool = h('div', { class: 'hud-box hud-tool' });
+    this.globalPct = h('div', { class: 'pct' });
+    this.globalText = h('div', { class: 'sub' });
+    this.globalFill = h('div');
+    this.tool = h('div', { class: 'hud-box hud-tool' },
+      h('div', { class: 'label' }, '☁️ Cotone raccolto in tutti i campi'),
+      this.globalPct, h('div', { class: 'bar' }, this.globalFill), this.globalText);
     this.help = h('div', { class: 'hud-box hud-help' },
       h('div', {}, h('b', {}, 'WASD'), 'muovi  ', h('b', {}, 'Shift'), 'corri'),
       h('div', {}, h('b', {}, 'E/Click'), 'raccogli · interagisci'),
@@ -82,27 +89,38 @@ export class HUD {
       this.bag.classList.toggle('full', total >= cap);
     });
 
-    // Area in cui si trova il giocatore (nell'hub mostra la più avanzata).
+    // Area in cui si trova il giocatore (nell'hub mostra la più avanzata) e prossimo cancello.
     let ai = areaIndexAt(playerPos.x, playerPos.z);
     if (ai < 0) ai = AREAS.findIndex((a) => a.id === s.highestArea.id);
     const def = AREAS[ai];
-    const ratio = s.field.completionRatio(ai);
-    const done = s.completed.has(def.id);
-    const keyList = [...s.keys].map((k) => `🔑 Area ${k}`).join('  ');
-    this._set('area', `${ai}/${Math.round(ratio * 1000)}/${done}/${keyList}/${s.victory}`, () => {
+    const next = AREAS.find((a) => !s.unlocked.has(a.id));
+    const gp = next ? s.gateProgress(next.id) : null;
+    this._set('area', `${ai}/${s.unlocked.size}/${gp ? gp.collected : 'x'}/${s.victory}`, () => {
       this.areaTitle.textContent = `Area ${def.id} · ${def.name}`;
-      this.areaText.textContent = done
-        ? '✅ Completata'
-        : `Completamento ${Math.floor(ratio * 100)}% / ${Math.round(def.completion * 100)}% per la chiave`;
-      this.areaFill.style.width = `${Math.min(100, (ratio / def.completion) * 100)}%`;
-      this.keys.textContent = s.victory ? '🏆 Campo completato!' : keyList;
+      if (next) {
+        const ready = s.canOpen(next.id);
+        this.areaText.textContent = ready
+          ? `🚪 Cancello dell'Area ${next.id} pronto: vai ad aprirlo!`
+          : `Prossimo cancello (Area ${next.id}): ${gp.collected.toLocaleString('it-IT')} / ${gp.required.toLocaleString('it-IT')} cotone`;
+        this.areaFill.style.width = `${gp.ratio * 100}%`;
+      } else {
+        this.areaText.textContent = 'Tutte le aree sono aperte';
+        this.areaFill.style.width = '100%';
+      }
+      this.keys.textContent = s.victory ? '🏆 Campo completato!' : '';
     });
 
-    this._set('tool', `${s.toolbox.equipped}/${s.stats.harvestTime}/${s.stats.yieldPerCycle}/${s.stats.radius}`, () => {
+    // In basso a sinistra: percentuale di cotone raccolto su tutto il campo.
+    const pct = s.globalProgress * 100;
+    this._set('global', s.collected, () => {
+      this.globalPct.textContent = `${pct.toLocaleString('it-IT', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+      this.globalFill.style.width = `${pct}%`;
+      this.globalText.textContent = `${s.collected.toLocaleString('it-IT')} / ${s.field.total.toLocaleString('it-IT')} batuffoli`;
+    });
+
+    this._set('tool', `${s.toolbox.equipped}/${s.stats.toolLevel}/${s.stats.harvestTime}`, () => {
       const st = s.stats;
-      this.tool.replaceChildren(
-        h('strong', {}, `🛠 ${st.tool.name}`),
-        h('div', {}, `${st.harvestTime.toFixed(2)} s/ciclo · ${st.yieldPerCycle} pz/ciclo · raggio ${st.radius.toFixed(1)} m${st.multi > 1 ? ` · ×${st.multi} piante` : ''}`));
+      this.bagTool.textContent = `🛠 ${st.tool.name}${st.toolLevel ? ` · liv. ${st.toolLevel}` : ''} · ${st.harvestTime.toFixed(2)} s/ciclo`;
     });
 
     this.fps.classList.toggle('hidden', !showFps);

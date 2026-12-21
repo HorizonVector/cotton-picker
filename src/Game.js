@@ -7,7 +7,7 @@
  *  - MainMenu:  camera panoramica sul campo, nessuna partita attiva.
  *  - Playing:   controllo del giocatore, Pointer Lock attivo.
  *  - Paused:    simulazione FERMA (anche la ricrescita), menu di pausa.
- *  - SkillTree: menu abilità; il mondo continua (ricrescita) ma giocatore e camera sono bloccati.
+ *  - SkillTree: menu abilità; il mondo continua (animazioni) ma giocatore e camera sono bloccati.
  *  - Shop:      chiosco attrezzi; come SkillTree.
  */
 import * as THREE from 'three';
@@ -48,7 +48,7 @@ export class Game {
 
     // --- Motore ---
     this.renderer = new Renderer(canvas);
-    this.camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.05, 700);
+    this.camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.05, 2500);
     this.renderer.onResize = (aspect) => {
       this.camera.aspect = aspect;
       this.camera.updateProjectionMatrix();
@@ -106,8 +106,8 @@ export class Game {
   // ======================================================================
   applySettings(s) {
     this.settings = s;
-    this.renderer.apply(s, this.world);
-    this.fieldView?.setShadows(QUALITY_PRESETS[s.quality].shadows);
+    this.renderer.apply(s, this.world, this.camera);
+    this.fieldView?.setQuality(QUALITY_PRESETS[s.quality]);
     this.loop.configure({ vsync: s.vsync, fpsCap: s.fpsCap });
     this.player.sensitivity = s.sensitivity;
     this.player.invertY = s.invertY;
@@ -131,8 +131,11 @@ export class Game {
     this.fieldView?.dispose();
     this.session = session;
     this.isPreview = preview;
+    const preset = QUALITY_PRESETS[this.settings.quality];
     this.fieldView = new FieldView(this.world.scene, session.field);
-    this.fieldView.setShadows(QUALITY_PRESETS[this.settings.quality].shadows);
+    this.fieldView.setQuality(preset);
+    this.fieldView.onVanishStart = (d) => this.particles.puff(new THREE.Vector3(d.x, 0.5, d.z), 12);
+    this.world.setField(session.field, preset.groundTexture);
     this.fences.sync(session);
     this.interaction = new Interaction({ camera: this.camera, session, fieldView: this.fieldView, fences: this.fences });
     if (!preview) {
@@ -155,7 +158,11 @@ export class Game {
   loadSlot(slot) {
     const res = this.saves.load(slot);
     if (res.error) {
-      const msg = { empty: 'Lo slot è vuoto.', corrupted: 'Salvataggio danneggiato.', version: 'Salvataggio di una versione più recente del gioco.' };
+      const msg = {
+        empty: 'Lo slot è vuoto.', corrupted: 'Salvataggio danneggiato.',
+        version: 'Salvataggio di una versione più recente del gioco.',
+        oldVersion: 'Salvataggio della versione precedente (con ricrescita): non è compatibile, inizia una nuova partita.',
+      };
       this.ui.toast(msg[res.error] || 'Impossibile caricare.', { type: 'error' });
       return;
     }
@@ -216,9 +223,9 @@ export class Game {
       },
       update: (dt) => {
         this.menuAngle += dt * 0.04;
-        const r = 48;
-        this.camera.position.set(Math.cos(this.menuAngle) * r, 16, Math.sin(this.menuAngle) * r);
-        this.camera.lookAt(0, 1, 0);
+        const r = 34;
+        this.camera.position.set(Math.cos(this.menuAngle) * r, 9, Math.sin(this.menuAngle) * r);
+        this.camera.lookAt(0, 2, 0);
         this.world.followPlayer(this.camera.position);
       },
     });
@@ -249,6 +256,7 @@ export class Game {
         this.skillMenu = new SkillMenu({
           session: this.session,
           onBuy: (id) => this.session.buyUpgrade(id),
+          onUpgradeTool: (id) => this.session.upgradeTool(id),
           onClose: () => this.sm.go(GameState.Playing),
         });
         this.ui.show(this.skillMenu.el);
@@ -355,7 +363,7 @@ export class Game {
       } else if (p.kind === 'kiosk') {
         this.sm.go(S.Shop);
       } else if (p.kind === 'gate') {
-        this.session.useKey(p.areaId);
+        this.session.openGate(p.areaId);
       } else if (p.kind === 'gateLocked') {
         this.audio.error();
       }
@@ -378,13 +386,16 @@ export class Game {
     const b = this.bus;
     const c = new THREE.Vector3();
     let lastFullWarn = 0;
-    b.on('harvest', ({ plants, added }) => {
-      for (const [a, i] of plants) {
-        this.fieldView.updatePlant(a, i);
-        this.particles.burst(this.fieldView.plantCenter(a, i, c), 3, this.camera);
+    b.on('harvest', ({ plants, depleted, added }) => {
+      for (const [a, i, taken] of plants) {
+        const now = this.session.field.areas[a].stock[i];
+        this.fieldView.onHarvest(a, i, now + taken, now);
+        this.particles.burst(this.fieldView.plantCenter(a, i, c), 2 + taken, this.camera);
       }
+      if (depleted.length) this.audio.vanish();
       this.audio.pick();
       this.ui.popup(`+${added} ☁️`);
+      this.fences.refreshSigns(this.session);
     });
     b.on('backpackFull', () => {
       const now = performance.now();
@@ -393,26 +404,27 @@ export class Game {
       this.audio.error();
       this.ui.toast('🎒 Zaino pieno! Torna al punto vendita al centro della mappa.', { type: 'error' });
     });
-    b.on('plantsRegrown', (list) => list.forEach(([a, i]) => this.fieldView.updatePlant(a, i)));
     b.on('sold', ({ units, value }) => {
       this.audio.coin();
       this.hud.bumpMoney();
+      this.world.buildings.celebrate();
       this.ui.popup(`+${fmtMoney(value)}`, 'money');
       this.ui.toast(`Venduti ${units} pezzi di cotone per ${fmtMoney(value)}`);
     });
     b.on('upgradeBought', () => this.audio.buy());
+    b.on('toolUpgraded', () => this.audio.buy());
     b.on('toolBought', ({ id }) => this.audio.buy());
     b.on('toolEquipped', ({ id }) => this.viewModel.equip(id));
-    b.on('keyEarned', ({ areaId, fromAreaId }) => {
+    b.on('gateReady', ({ areaId }) => {
       this.audio.fanfare();
-      this.fences.setKeyAvailable(areaId, true);
-      this.ui.toast(`🔑 Area ${fromAreaId} completata! Hai ottenuto la chiave dell'Area ${areaId}. Raggiungi un cancello.`, { type: 'big', duration: 5500 });
+      this.fences.refreshSigns(this.session);
+      this.ui.toast(`🚪 Hai raccolto abbastanza cotone! Il cancello dell'Area ${areaId} si può aprire: raggiungilo e premi E.`, { type: 'big', duration: 5500 });
     });
     b.on('areaUnlocked', ({ areaId }) => {
       this.audio.gate();
       this.fences.open(areaId);
       const a = AREAS.find((x) => x.id === areaId);
-      this.ui.toast(`🚪 Area ${areaId} · ${a.name} sbloccata! Il cotone qui vale ${fmtMoney(a.price)} al pezzo.`, { type: 'big', duration: 5000 });
+      this.ui.toast(`🚪 Area ${areaId} · ${a.name} aperta! ${a.plants.toLocaleString('it-IT')} piante di cotone ti aspettano.`, { type: 'big', duration: 5000 });
     });
     b.on('fieldCompleted', () => {
       this.audio.fanfare();
@@ -425,7 +437,6 @@ export class Game {
   // ======================================================================
   _updateWorldOnly(dt) {
     this.session.update(dt);
-    this.fieldView.update(dt, this.time);
     this.interaction.harvesting = false;
   }
 
@@ -439,7 +450,6 @@ export class Game {
     const holding = this.input.isDown('KeyE') || (locked && this.input.isMouseDown(0));
     this.interaction.update(dt, this.player.position, holding);
     if (this.interaction.shouldRustle()) this.audio.rustle();
-    this.fieldView.update(dt, this.time);
   }
 
   _tick(dt) {
@@ -463,6 +473,8 @@ export class Game {
         lockLost: this.sm.is(GameState.Playing) && !this.input.locked,
       });
     }
+    this.world.update(dt, this.time, this.camera, inGame ? this.player.position : null);
+    this.fieldView?.update(dt, this.time, this.camera);
     this.fences.update(dt);
     this.particles.update(dt);
     this.renderer.render(this.world.scene, this.camera);

@@ -8,7 +8,7 @@
  * Cambiare bersaglio o rilasciare il tasto azzera il progresso.
  */
 import * as THREE from 'three';
-import { KIOSK_POS, SELL_POS, INTERACT_DISTANCE } from './World.js';
+import { KIOSK_POS, SELL_POS, INTERACT_DISTANCE } from './Buildings.js';
 
 const tmpDir = new THREE.Vector3();
 const tmpTo = new THREE.Vector3();
@@ -49,7 +49,7 @@ export class Interaction {
         if (along <= 0) continue; // dietro al giocatore
         const perp = Math.sqrt(Math.max(0, tmpTo.lengthSq() - along * along));
         // Tolleranza crescente con la distanza: mirare è facile anche da lontano.
-        if (perp > 0.75 + along * 0.12) continue;
+        if (perp > 0.45 + along * 0.08) continue;
         const score = perp + along * 0.05;
         if (score < bestScore) {
           bestScore = score;
@@ -99,11 +99,12 @@ export class Interaction {
     } else if (dKiosk < INTERACT_DISTANCE) {
       this.prompt = { kind: 'kiosk', text: '[E] Apri il chiosco attrezzi' };
     } else {
-      const gate = this.fences.nearestClosedGate(playerPos, 4.5);
+      const gate = this.fences.nearestClosedGate(playerPos, 5);
       if (gate && gate.areaId) {
-        this.prompt = s.keys.has(gate.areaId)
-          ? { kind: 'gate', areaId: gate.areaId, text: `[E] Usa la chiave dell'Area ${gate.areaId}` }
-          : { kind: 'gateLocked', areaId: gate.areaId, text: `🔒 Area ${gate.areaId}: completa l'area precedente per la chiave` };
+        const gp = s.gateProgress(gate.areaId);
+        this.prompt = s.canOpen(gate.areaId)
+          ? { kind: 'gate', areaId: gate.areaId, text: `[E] Apri il cancello dell'Area ${gate.areaId}` }
+          : { kind: 'gateLocked', areaId: gate.areaId, text: `🔒 Area ${gate.areaId}: cotone raccolto ${gp.collected} / ${gp.required}` };
       }
     }
 

@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 
 export class Particles {
-  constructor(scene, size = 80) {
+  constructor(scene, size = 140) {
     this.scene = scene;
     const geo = new THREE.IcosahedronGeometry(0.08, 0);
     this.pool = [];
@@ -34,6 +34,24 @@ export class Particles {
       p.mesh.scale.setScalar(1 + Math.random());
       p.life = p.max = 0.6 + Math.random() * 0.3;
       p.target = targetObj;
+      p.drag = false;
+    }
+  }
+
+  /** Sbuffo di fibre e foglie secche quando una pianta sparisce. */
+  puff(at, count = 10) {
+    for (let i = 0; i < count; i++) {
+      const p = this._take();
+      p.mesh.position.copy(at).add(new THREE.Vector3((Math.random() - 0.5) * 0.4, Math.random() * 0.5, (Math.random() - 0.5) * 0.4));
+      const a = Math.random() * Math.PI * 2;
+      p.vel.set(Math.cos(a) * (0.6 + Math.random()), 1 + Math.random() * 1.5, Math.sin(a) * (0.6 + Math.random()));
+      p.mesh.material.color.set(i % 3 === 0 ? 0x7a5232 : 0xfffdf5);
+      p.mesh.material.opacity = 1;
+      p.mesh.visible = true;
+      p.mesh.scale.setScalar(0.6 + Math.random() * 0.8);
+      p.life = p.max = 0.7 + Math.random() * 0.4;
+      p.target = null;
+      p.drag = true;
     }
   }
 
@@ -48,6 +66,9 @@ export class Particles {
         tmp.copy(p.target.position).sub(p.mesh.position);
         tmp.y -= 0.6;
         p.vel.lerp(tmp.multiplyScalar(6), Math.min(1, dt * 8));
+      } else if (p.drag) {
+        p.vel.multiplyScalar(1 - dt * 2.5);
+        p.vel.y -= 1.5 * dt;
       } else {
         p.vel.y -= 6 * dt;
       }

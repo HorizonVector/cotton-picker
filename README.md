@@ -38,27 +38,26 @@ Browser consigliati: Chrome, Edge o Firefox recenti (serve WebGL).
 
 ## Come si gioca
 
-1. Mira una pianta con batuffoli bianchi entro il raggio (anello giallo a terra) e tieni premuto **E**.
+1. Mira una pianta con batuffoli bianchi entro il raggio (anello luminoso a terra) e tieni premuto **E**.
 2. Ogni ciclo mette cotone nello **zaino**; quando è pieno l'HUD lampeggia in rosso.
-3. Torna all'**hub centrale**: il carro **Punto vendita** converte il cotone in soldi.
-4. Con **TAB** compri upgrade: capienza zaino, velocità di raccolta, quantità per raccolta,
-   raggio d'interazione, bonus vendita, velocità di movimento (costi crescenti).
+   Il cotone **non ricresce**: quando una pianta è vuota sparisce con un'animazione.
+3. Torna all'**hub centrale**: al **Punto vendita** i due venditori comprano il cotone a **1 $ al pezzo**.
+4. Con **TAB** apri il Menu Abilità:
+   * **Personaggio**: capienza zaino, mani svelte, quantità per raccolta, raggio, bonus vendita, passo svelto
+     (miglioramenti volutamente piccoli, con costi crescenti);
+   * **Attrezzi**: potenzi di poco gli utensili che possiedi. Un utensile al massimo resta sempre
+     più lento di quello successivo, quindi comprare l'attrezzo nuovo conviene sempre.
 5. Al **Chiosco attrezzi** compri ed equipaggi utensili: guanti, cesoie, raccoglitore rapido,
    aspiracotone (cambiano velocità, resa, raggio, numero di piante per ciclo e animazione).
-6. Raccogli almeno una volta il **70%** delle piante di un'area per ottenere la **chiave**
-   della successiva; usala a un cancello per aprirlo.
+6. Il cotone raccolto **si accumula**: il cartello di ogni cancello mostra quanto ne hai raccolto
+   rispetto alla quota (70% del cotone delle aree già aperte). Raggiunta la quota, premi **E** al cancello.
+7. In basso a sinistra vedi la **percentuale di cotone raccolto** su tutti i campi (13.530 batuffoli).
 
-## Impostazioni
+## Grafica
 
-* **Qualità grafica** Basso / Medio / Alto: ombre (assenti / 1024 px / 2048 px morbide),
-  risoluzione interna, distanza nebbia, densità erba, luce di riempimento.
-* **Risoluzione**: nativa o fissa (1080p, 900p, 720p...), scalata a tutto schermo.
-* **Limite FPS** (30–144 o illimitato) e **contatore FPS** in gioco.
-* **V-Sync**: attivo = ciclo legato al refresh del monitor; disattivo = ciclo a timer,
-  limitato solo dal cap FPS (nel browser la presentazione a schermo resta comunque sincronizzata).
-* **Sensibilità mouse**, asse Y invertito, volume: applicati subito e salvati.
-
-Le impostazioni sono salvate nel browser, separate dagli slot di salvataggio (3 slot).
+Stile cartoon brillante: cielo a gradiente con nuvole, colline, montagne, lago, alberi,
+erbetta che ondeggia e **si piega al tuo passaggio**, piante di cotone realistiche
+(fusto e rami bruni, capsule scure, batuffoli bianchi, niente chioma verde).
 
 ## Struttura
 

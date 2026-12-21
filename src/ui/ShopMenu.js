@@ -15,7 +15,7 @@ export class ShopMenu {
       h('div', { class: 'panel' },
         h('button', { class: 'close-x', title: 'Chiudi (ESC)', onclick: onClose }, '×'),
         h('h2', {}, '🛠 Chiosco attrezzi'),
-        h('p', { class: 'subtitle' }, "Un solo utensile alla volta: cambia velocità, resa, raggio e animazione di raccolta."),
+        h('p', { class: 'subtitle' }, "Un solo utensile alla volta: cambia velocità, resa, raggio e animazione. Potenziali dal Menu Abilità (TAB → Attrezzi)."),
         this.wallet,
         this.cards,
         h('div', { class: 'footer-hint' }, 'ESC per uscire dal chiosco'),
@@ -33,7 +33,7 @@ export class ShopMenu {
       const afford = s.money >= t.price;
       const swatch = h('div', { class: 'tool-swatch', style: { background: `#${t.color.toString(16).padStart(6, '0')}` } });
       const stats = [
-        `Velocità ×${t.speedMult.toLocaleString('it-IT')}`,
+        `Velocità ×${t.speed.toLocaleString('it-IT')} (max ×${t.maxSpeed.toLocaleString('it-IT')})`,
         t.yieldBonus ? `+${t.yieldBonus} pezzi/ciclo` : null,
         t.radiusBonus ? `+${t.radiusBonus.toLocaleString('it-IT')} m raggio` : null,
         t.multi > 1 ? `${t.multi} piante insieme` : null,

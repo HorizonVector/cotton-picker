@@ -65,6 +65,8 @@ export class Audio {
   rustle() { this._noise({ dur: 0.08, gain: 0.08, freq: 3000 + Math.random() * 1500 }); }
   /** "Pop" a raccolta completata. */
   pick() { this._tone({ freq: 520, to: 880, type: 'triangle', dur: 0.12, gain: 0.25 }); this._noise({ dur: 0.06, gain: 0.1, freq: 4000 }); }
+  /** Pianta che sparisce: soffio discendente. */
+  vanish() { this._noise({ dur: 0.35, gain: 0.12, freq: 900 }); this._tone({ freq: 420, to: 140, type: 'sine', dur: 0.35, gain: 0.12 }); }
   coin() { [0, 0.07, 0.14].forEach((d, i) => this._tone({ freq: 880 + i * 220, type: 'square', dur: 0.12, gain: 0.08, delay: d })); }
   buy() { this._tone({ freq: 660, to: 1320, type: 'triangle', dur: 0.25, gain: 0.2 }); }
   error() { this._tone({ freq: 160, type: 'sawtooth', dur: 0.2, gain: 0.12 }); }

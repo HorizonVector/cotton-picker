@@ -9,12 +9,13 @@ export function createSlotsScreen({ mode, slots, onPick, onDelete, onBack }) {
   const rows = slots.map((s) => {
     let info;
     if (s.corrupted) info = h('div', { class: 'info' }, h('strong', {}, '⚠️ Salvataggio danneggiato'), h('span', {}, 'Puoi sovrascriverlo o eliminarlo.'));
+    else if (s.outdated) info = h('div', { class: 'info' }, h('strong', {}, '⚠️ Versione precedente del gioco'), h('span', {}, 'Non compatibile: puoi sovrascriverlo o eliminarlo.'));
     else if (s.empty) info = h('div', { class: 'info' }, h('strong', {}, 'Slot vuoto'), h('span', {}, isSave ? 'Pronto per un nuovo salvataggio' : '—'));
     else info = h('div', { class: 'info' },
       h('strong', {}, `Area ${s.meta.areaId} · ${s.meta.areaName}`),
-      h('span', {}, `${fmtMoney(s.meta.money)} · ${fmtTime(s.meta.playTime)} di gioco · ${fmtDate(s.meta.savedAt)}`));
+      h('span', {}, `${fmtMoney(s.meta.money)} · ${s.meta.progress ?? 0}% del campo · ${fmtTime(s.meta.playTime)} di gioco · ${fmtDate(s.meta.savedAt)}`));
 
-    const canPick = isSave || (!s.empty && !s.corrupted);
+    const canPick = isSave || (!s.empty && !s.corrupted && !s.outdated);
     const actions = h('div', { class: 'actions' },
       h('button', { class: `btn small ${isSave ? 'primary' : 'primary'}`, disabled: !canPick, onclick: () => onPick(s) },
         isSave ? (s.empty ? 'Salva' : 'Sovrascrivi') : 'Carica'),

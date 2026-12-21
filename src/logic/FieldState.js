@@ -1,50 +1,71 @@
 /**
  * FieldState – generazione e stato delle piante di cotone (logica pura, niente 3D).
  *
- * Ogni pianta ha:
- *  - stock:     pezzi di cotone ancora presenti (0..area.stock)
- *  - regrow:    secondi rimanenti alla ricrescita (>0 solo quando stock = 0)
- *  - harvested: 1 se è stata raccolta almeno una volta (serve al completamento area)
+ * Ogni pianta ha `stock` batuffoli (0..area.stock). Il cotone NON ricresce:
+ * quando una pianta arriva a 0 è "esaurita" e sparisce dal campo.
  *
- * Le posizioni vengono generate dal seme: righe di coltivazione con piccolo
- * jitter, escludendo l'hub centrale e i 4 viottoli che portano ai cancelli.
+ * Disposizione: come in un vero campo, le piante stanno in FILE fitte
+ * (ROW_SPACING tra le file, PLANT_SPACING sulla fila). Le file non coprono
+ * tutta l'area: un rumore a bassa frequenza decide dove stanno gli
+ * appezzamenti coltivati, lasciando prato e passaggi tra un appezzamento e l'altro.
+ * Tutto è deterministico dal seme: il salvataggio memorizza solo seme + stock.
  */
 import { AREAS, HUB_HALF } from '../config/balance.js';
 import { mulberry32 } from './random.js';
 
-const ROW_SPACING = 3.0;   // distanza tra le file (asse z)
-const PLANT_SPACING = 2.4; // distanza tra piante sulla stessa fila (asse x)
-const PATH_HALF = 2.6;     // metà larghezza dei viottoli lungo gli assi
-const EDGE_MARGIN = 2.0;   // distanza minima da recinzioni e bordo hub
+export const ROW_SPACING = 1.3;    // distanza tra le file (asse z): ci si cammina in mezzo
+export const PLANT_SPACING = 0.75; // distanza tra piante sulla stessa fila (asse x)
+const PATH_HALF = 3.0;             // metà larghezza dei viottoli lungo gli assi
+const EDGE_MARGIN = 2.2;           // distanza minima da recinzioni e bordo hub
+
+/** Rumore "value noise" 2D liscio, deterministico dal seme. */
+export function makeNoise(seed) {
+  const hash = (ix, iz) => {
+    let h = (Math.imul(ix, 374761393) + Math.imul(iz, 668265263) + Math.imul(seed, 2246822519)) | 0;
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  };
+  const smooth = (t) => t * t * (3 - 2 * t);
+  const value = (x, z) => {
+    const ix = Math.floor(x), iz = Math.floor(z);
+    const fx = smooth(x - ix), fz = smooth(z - iz);
+    const a = hash(ix, iz), b = hash(ix + 1, iz), c = hash(ix, iz + 1), d = hash(ix + 1, iz + 1);
+    return a + (b - a) * fx + (c - a) * fz + (a - b - c + d) * fx * fz;
+  };
+  // Due ottave: appezzamenti grandi (~14 m) con bordi irregolari.
+  return (x, z) => value(x / 14, z / 14) * 0.75 + value(x / 5, z / 5) * 0.25;
+}
 
 /** Restituisce un Float32Array [x0, z0, x1, z1, ...] con le posizioni delle piante dell'area. */
 export function generatePlantPositions(areaIndex, seed) {
   const area = AREAS[areaIndex];
   const inner = areaIndex === 0 ? HUB_HALF : AREAS[areaIndex - 1].half;
   const rng = mulberry32((seed ^ Math.imul(areaIndex + 1, 0x9e3779b1)) >>> 0);
-  const candidates = [];
+  const noise = makeNoise((seed + areaIndex * 7919) | 0);
+  const cand = [];
   for (let z = -area.half + EDGE_MARGIN; z <= area.half - EDGE_MARGIN; z += ROW_SPACING) {
-    for (let x = -area.half + EDGE_MARGIN; x <= area.half - EDGE_MARGIN; x += PLANT_SPACING) {
-      const jx = x + (rng() - 0.5) * 0.8;
-      const jz = z + (rng() - 0.5) * 0.5;
+    // Ogni fila ha un piccolo sfasamento, come una semina reale.
+    const rowShift = rng() * PLANT_SPACING;
+    for (let x = -area.half + EDGE_MARGIN + rowShift; x <= area.half - EDGE_MARGIN; x += PLANT_SPACING) {
+      const jx = x + (rng() - 0.5) * 0.18;
+      const jz = z + (rng() - 0.5) * 0.12;
       const m = Math.max(Math.abs(jx), Math.abs(jz));
       if (m < inner + EDGE_MARGIN || m > area.half - EDGE_MARGIN) continue;
-      if (Math.abs(jx) < PATH_HALF || Math.abs(jz) < PATH_HALF) continue; // viottoli
-      candidates.push(jx, jz);
+      if (Math.abs(jx) < PATH_HALF || Math.abs(jz) < PATH_HALF) continue; // viottoli verso i cancelli
+      cand.push({ x: jx, z: jz, p: noise(jx, jz) + rng() * 0.02 });
     }
   }
-  // Mescola (Fisher–Yates sulle coppie) e prende le prime `area.plants`.
-  const count = candidates.length / 2;
-  for (let i = count - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    const ax = candidates[i * 2], az = candidates[i * 2 + 1];
-    candidates[i * 2] = candidates[j * 2];
-    candidates[i * 2 + 1] = candidates[j * 2 + 1];
-    candidates[j * 2] = ax;
-    candidates[j * 2 + 1] = az;
-  }
-  const n = Math.min(area.plants, count);
-  return new Float32Array(candidates.slice(0, n * 2));
+  // Le celle con rumore più alto diventano coltivate: appezzamenti compatti.
+  cand.sort((a, b) => b.p - a.p);
+  const chosen = cand.slice(0, Math.min(area.plants, cand.length));
+  // Ordine per fila (z, poi x): comodo per il debug e stabile.
+  chosen.sort((a, b) => a.z - b.z || a.x - b.x);
+  const out = new Float32Array(chosen.length * 2);
+  chosen.forEach((c, i) => {
+    out[i * 2] = c.x;
+    out[i * 2 + 1] = c.z;
+  });
+  return out;
 }
 
 /** Indice dell'area (0-based) che contiene il punto (x, z), oppure -1 se nell'hub. */
@@ -61,97 +82,59 @@ export class FieldState {
     this.areas = AREAS.map((def, i) => {
       const positions = generatePlantPositions(i, this.seed);
       const n = positions.length / 2;
-      return {
-        def,
-        positions,
-        count: n,
-        stock: new Uint8Array(n).fill(def.stock),
-        regrow: new Float32Array(n),
-        harvested: new Uint8Array(n),
-        harvestedCount: 0,
-      };
+      return { def, positions, count: n, stock: new Uint8Array(n).fill(def.stock), collected: 0 };
     });
   }
 
-  /**
-   * Avanza la ricrescita. Restituisce le piante appena ricresciute
-   * come array di [areaIndex, plantIndex] (per aggiornare la grafica).
-   */
-  update(dt) {
-    const regrown = [];
-    for (let a = 0; a < this.areas.length; a++) {
-      const area = this.areas[a];
-      for (let i = 0; i < area.count; i++) {
-        if (area.regrow[i] <= 0) continue;
-        area.regrow[i] -= dt;
-        if (area.regrow[i] <= 0) {
-          area.regrow[i] = 0;
-          area.stock[i] = area.def.stock;
-          regrown.push([a, i]);
-        }
-      }
-    }
-    return regrown;
+  /** Cotone raccolto in totale (tutte le aree). */
+  get collected() {
+    return this.areas.reduce((s, a) => s + a.collected, 0);
   }
 
-  /** 0..1: quanto è ricresciuta una pianta vuota (1 = pronta). */
-  regrowProgress(a, i) {
-    const area = this.areas[a];
-    if (area.stock[i] > 0) return 1;
-    return 1 - area.regrow[i] / area.def.regrowTime;
+  /** Cotone presente all'inizio in tutto il campo. */
+  get total() {
+    return this.areas.reduce((s, a) => s + a.count * a.def.stock, 0);
   }
 
-  /**
-   * Toglie fino a `amount` pezzi dalla pianta. Restituisce quanti ne ha tolti.
-   * Se la pianta si svuota parte il cooldown di ricrescita.
-   */
+  isDepleted(a, i) {
+    return this.areas[a].stock[i] === 0;
+  }
+
+  /** Toglie fino a `amount` pezzi dalla pianta. Restituisce { taken, depleted }. */
   harvest(a, i, amount) {
     const area = this.areas[a];
     const take = Math.max(0, Math.min(amount, area.stock[i]));
-    if (take === 0) return 0;
+    if (take === 0) return { taken: 0, depleted: area.stock[i] === 0 };
     area.stock[i] -= take;
-    if (!area.harvested[i]) {
-      area.harvested[i] = 1;
-      area.harvestedCount++;
-    }
-    if (area.stock[i] === 0) area.regrow[i] = area.def.regrowTime;
-    return take;
+    area.collected += take;
+    return { taken: take, depleted: area.stock[i] === 0 };
   }
 
-  /** Percentuale (0..1) di piante dell'area raccolte almeno una volta. */
+  /** 0..1: quota di cotone raccolta nell'area. */
   completionRatio(a) {
     const area = this.areas[a];
-    return area.count ? area.harvestedCount / area.count : 0;
+    return area.count ? area.collected / (area.count * area.def.stock) : 0;
   }
 
   serialize() {
-    return {
-      seed: this.seed,
-      areas: this.areas.map((area) => ({
-        stock: Array.from(area.stock),
-        regrow: Array.from(area.regrow, (v) => Math.round(v * 10) / 10),
-        harvested: Array.from(area.harvested),
-      })),
-    };
+    return { seed: this.seed, areas: this.areas.map((area) => ({ stock: Array.from(area.stock) })) };
   }
 
   /**
    * Ricostruisce lo stato dal salvataggio. Se i dati di un'area non combaciano
-   * (es. bilanciamento cambiato tra versioni) quell'area riparte "fresca".
+   * (es. bilanciamento cambiato) quell'area riparte intatta.
    */
   static deserialize(data) {
     const field = new FieldState(data?.seed ?? 1);
     (data?.areas || []).forEach((saved, a) => {
       const area = field.areas[a];
       if (!area || !saved || saved.stock?.length !== area.count) return;
+      let collected = 0;
       for (let i = 0; i < area.count; i++) {
         area.stock[i] = Math.max(0, Math.min(area.def.stock, saved.stock[i] | 0));
-        area.regrow[i] = Math.max(0, Math.min(area.def.regrowTime, Number(saved.regrow?.[i]) || 0));
-        area.harvested[i] = saved.harvested?.[i] ? 1 : 0;
-        // Coerenza: una pianta vuota deve avere un timer di ricrescita.
-        if (area.stock[i] === 0 && area.regrow[i] <= 0) area.regrow[i] = 0.1;
+        collected += area.def.stock - area.stock[i];
       }
-      area.harvestedCount = area.harvested.reduce((s, v) => s + v, 0);
+      area.collected = collected;
     });
     return field;
   }

@@ -21,18 +21,34 @@ function buildTool(id) {
   const g = new THREE.Group();
   const skin = mat(0xe0ac69);
   switch (id) {
-    case 'hands': {
-      g.add(box(0.09, 0.05, 0.16, skin, 0, 0, 0));
-      for (let f = 0; f < 4; f++) g.add(box(0.018, 0.03, 0.07, skin, -0.033 + f * 0.022, 0.0, -0.11));
-      g.add(box(0.07, 0.06, 0.2, mat(0x3a6ea5), 0, -0.01, 0.17)); // manica
-      break;
-    }
+    case 'hands':
     case 'gloves': {
-      const glove = mat(TOOL_BY_ID.gloves.color);
-      g.add(box(0.1, 0.06, 0.17, glove, 0, 0, 0));
-      for (let f = 0; f < 4; f++) g.add(box(0.022, 0.035, 0.08, glove, -0.036 + f * 0.024, 0, -0.12));
-      g.add(box(0.11, 0.07, 0.06, mat(0x8a5a2b), 0, 0, 0.1)); // polsino
-      g.add(box(0.07, 0.06, 0.2, mat(0x3a6ea5), 0, -0.01, 0.22));
+      // Mano stilizzata: palmo arrotondato, dita a capsula, pollice e manica.
+      const m = id === 'gloves' ? mat(TOOL_BY_ID.gloves.color, { roughness: 0.9 }) : skin;
+      const palm = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.06, 6, 12), m);
+      palm.rotation.x = Math.PI / 2;
+      palm.scale.set(1.15, 1, 0.55);
+      g.add(palm);
+      for (let f = 0; f < 4; f++) {
+        const finger = new THREE.Mesh(new THREE.CapsuleGeometry(0.012, 0.055 - Math.abs(f - 1.5) * 0.008, 4, 8), m);
+        finger.rotation.x = Math.PI / 2 - 0.35;
+        finger.position.set(-0.033 + f * 0.022, -0.012, -0.095);
+        g.add(finger);
+      }
+      const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.014, 0.045, 4, 8), m);
+      thumb.rotation.set(Math.PI / 2, 0, -0.9);
+      thumb.position.set(-0.058, 0, -0.03);
+      g.add(thumb);
+      if (id === 'gloves') {
+        const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.058, 0.06, 14), mat(0x8a5a2b));
+        cuff.rotation.x = Math.PI / 2;
+        cuff.position.z = 0.075;
+        g.add(cuff);
+      }
+      const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.26, 14), mat(0x3a6ea5, { roughness: 0.9 }));
+      sleeve.rotation.x = Math.PI / 2;
+      sleeve.position.set(0, -0.005, 0.2);
+      g.add(sleeve);
       break;
     }
     case 'shears': {

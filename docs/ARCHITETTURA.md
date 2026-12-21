@@ -20,7 +20,7 @@ si avvia con due comandi, gira in qualsiasi browser moderno e non richiede un ed
 ┌──────┴──── logic/ (puro) ┐ ┌────┴── world/ (3D) ───┐ ┌┴── engine/ ───────┐
 │ GameSession (modello)    │ │ World (scena, hub)    │ │ Renderer (qualità,│
 │ FieldState (piante)      │ │ FieldView (instanced) │ │   risoluzione)    │
-│ Backpack, Progression    │ │ Fences (cancelli)     │ │ GameLoop (FPS,    │
+│ Backpack, Progression    │ │ Fences, Buildings     │ │ GameLoop (FPS,    │
 │ SaveSystem (JSON/slot)   │ │ PlayerController      │ │   V-Sync)         │
 │ Settings                 │ │ Interaction (mira)    │ │ Input (PointerLock│
 └──────────▲───────────────┘ │ ToolViewModel, Particles│ │ Audio (WebAudio) │
@@ -40,29 +40,38 @@ si avvia con due comandi, gira in qualsiasi browser moderno e non richiede un ed
 | MainMenu   | campo dimostrativo  | camera orbitale  | no           | avvio · "Torna al menu" |
 | Playing    | attiva              | attivi           | sì           | Nuova/Carica · Riprendi |
 | Paused     | **ferma**           | bloccati         | no           | ESC (o perdita del lock) |
-| SkillTree  | attiva (ricrescita) | bloccati         | no           | TAB ⇄ TAB/ESC |
-| Shop       | attiva (ricrescita) | bloccati         | no           | E al chiosco ⇄ ESC |
+| SkillTree  | attiva (animazioni) | bloccati         | no           | TAB ⇄ TAB/ESC |
+| Shop       | attiva (animazioni) | bloccati         | no           | E al chiosco ⇄ ESC |
 
 Le transizioni permesse sono elencate in `core/StateMachine.js`; le altre vengono ignorate.
 
-## Mondo, aree e chiavi
+## Mondo, aree e cancelli
 
 * Mappa a **anelli quadrati concentrici** attorno all'hub centrale (chiosco + punto vendita).
-  Area 1: lato 60 m, Area 2: 110 m, Area 3: 170 m, Area 4: 240 m – ognuna più grande della precedente.
-* Ogni pianta ha `stock` pezzi; quando arriva a 0 parte il cooldown `regrowTime`
-  (boccioli verdi che crescono e sbiancano).
-* **Criterio di completamento**: un'area è completata quando almeno il **70%** delle sue
-  piante (75% per l'ultima) è stato raccolto almeno una volta. Completare l'area N
-  dà la **chiave dell'area N+1**; si usa con E a uno dei 4 cancelli, che sprofondano nel terreno.
-* Il cotone delle aree più lontane vale di più ($2 → $4 → $7 → $12 al pezzo).
+  Area 1: lato 52 m, Area 2: 88 m, Area 3: 128 m, Area 4: 176 m. Oltre: colline, montagne e lago.
+* Piante in **file fitte** (1,3 m tra le file, 0,75 m sulla fila) raggruppate in appezzamenti
+  decisi da un rumore a bassa frequenza: 210 / 450 / 780 / 1.200 piante (13.530 batuffoli in tutto).
+* Ogni pianta ha `stock` batuffoli; il cotone **non ricresce**: a 0 la pianta sparisce con un'animazione.
+* **Criterio di sblocco**: il cotone raccolto si accumula (anche se poi lo vendi). Il cancello
+  dell'area N+1 si apre quando il cotone raccolto raggiunge il **70%** di tutto il cotone delle aree 1..N
+  (441 → Area 2, 1.701 → Area 3, 4.431 → Area 4). Il progresso è scritto sul cartello del cancello.
+* Ogni batuffolo vale **1 $** (più l'eventuale bonus vendita).
+
+## Grafica e prestazioni
+
+* Piante: chunk di 16×16 m con InstancedMesh (frustum culling) e LOD dei batuffoli per distanza.
+* Erba: tappeto di fili istanziati che segue il giocatore (posizioni stabili nel mondo tramite wrap
+  nel vertex shader), vento e piegatura vicino al giocatore, maschera cotta insieme al terreno.
+* Terreno di gioco: texture disegnata su canvas per ogni partita (prato, viottoli, ghiaia, prode).
+* Post-processing (Medio/Alto): correzione colore; Alto aggiunge il bloom.
 
 ## Salvataggio
 
 `SaveSystem` scrive JSON in `localStorage` (`cottonpicker.save.1..3`):
-`{ version, meta: { savedAt, areaId, areaName, money, playTime }, data }`.
-`data` contiene soldi, upgrade, utensili posseduti/equipaggiato, zaino, aree sbloccate,
-chiavi, aree completate, posizione/visuale del giocatore e lo **stato di ogni pianta**
-(stock, timer di ricrescita, già raccolta). Le posizioni delle piante non si salvano:
+`{ version, meta: { savedAt, areaId, areaName, money, progress, playTime }, data }`.
+`data` contiene soldi, upgrade, utensili posseduti/equipaggiato/livelli, zaino, aree aperte,
+posizione/visuale del giocatore e lo **stato di ogni pianta** (batuffoli rimasti).
+I salvataggi della v1 (formato 1, con ricrescita) sono riconosciuti e segnalati come non compatibili. Le posizioni delle piante non si salvano:
 si rigenerano dal **seme** del campo.
 
 Casi limite gestiti: slot occupato (conferma di sovrascrittura), slot corrotto,

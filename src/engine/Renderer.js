@@ -1,21 +1,67 @@
 /**
- * Renderer – incapsula WebGLRenderer e applica le impostazioni grafiche.
+ * Renderer – incapsula WebGLRenderer, post-processing e impostazioni grafiche.
  *
  * Qualità (effetti concreti):
- *  - Basso: niente ombre, render scale 0.7, nebbia vicina, niente erba decorativa, luce semplificata.
- *  - Medio: ombre PCF 1024px, render scale 1.0, nebbia media, erba ridotta.
- *  - Alto:  ombre PCF morbide (raggio 4) 2048px, render scale fino a devicePixelRatio (max 2),
- *           nebbia lontana, tutta l'erba, luce di riempimento extra.
- * Risoluzione: "native" usa la dimensione della finestra; altrimenti il frame
- * viene renderizzato alla risoluzione scelta e scalato a tutto schermo via CSS.
+ *  - Basso: niente ombre, risoluzione interna 75%, batuffoli semplificati, poca erba,
+ *           meno alberi e nuvole, niente riflessi d'ambiente, niente post-processing.
+ *  - Medio: ombre 2048px, riflessi del cielo (IBL), erba media, batuffoli dettagliati
+ *           vicino al giocatore, correzione colore (saturazione, contrasto, vignetta).
+ *  - Alto:  ombre 4096px morbide anche delle piante, densità di pixel fino a 2×,
+ *           erba fitta, tutti gli alberi e le nuvole, luci dei lampioni,
+ *           bloom (bagliore) + correzione colore.
+ * Risoluzione: "native" usa la finestra; altrimenti il frame è renderizzato alla
+ * risoluzione scelta e scalato a tutto schermo via CSS.
  */
 import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { parseResolution } from '../logic/Settings.js';
 
 export const QUALITY_PRESETS = {
-  low:    { shadows: false, shadowMap: 512,  shadowType: THREE.BasicShadowMap, shadowRadius: 1, scale: 0.7, fogFar: 110, grass: 0,   fill: false },
-  medium: { shadows: true,  shadowMap: 1024, shadowType: THREE.PCFShadowMap, shadowRadius: 1, scale: 1.0, fogFar: 190, grass: 0.5, fill: false },
-  high:   { shadows: true,  shadowMap: 2048, shadowType: THREE.PCFShadowMap, shadowRadius: 4, scale: 2.0, fogFar: 300, grass: 1,   fill: true },
+  low: {
+    shadows: false, shadowMap: 1024, shadowRadius: 1, shadowExtent: 30, scale: 0.75, fogDensity: 0.0032,
+    grassBlades: 16000, grassTile: 24, trees: 0.35, clouds: 0.4, envMap: false, fill: false,
+    plantDetail: 'low', plantLod: 0, plantShadows: false, groundTexture: 1024, pointLights: false, post: 'none',
+  },
+  medium: {
+    shadows: true, shadowMap: 2048, shadowRadius: 2, shadowExtent: 38, scale: 1.0, fogDensity: 0.0022,
+    grassBlades: 45000, grassTile: 34, trees: 0.7, clouds: 0.75, envMap: true, fill: true,
+    plantDetail: 'high', plantLod: 24, plantShadows: false, groundTexture: 2048, pointLights: false, post: 'grade',
+  },
+  high: {
+    shadows: true, shadowMap: 4096, shadowRadius: 3, shadowExtent: 48, scale: 2.0, fogDensity: 0.0017,
+    grassBlades: 90000, grassTile: 42, trees: 1, clouds: 1, envMap: true, fill: true,
+    plantDetail: 'high', plantLod: 42, plantShadows: true, groundTexture: 2048, pointLights: true, post: 'full',
+  },
+};
+
+/** Correzione colore finale: saturazione, contrasto, calore e vignetta (stile cartoon brillante). */
+const GradeShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uSaturation: { value: 1.18 },
+    uContrast: { value: 1.06 },
+    uVignette: { value: 0.28 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse; uniform float uSaturation; uniform float uContrast; uniform float uVignette;
+    varying vec2 vUv;
+    void main() {
+      vec4 c = texture2D(tDiffuse, vUv);
+      float l = dot(c.rgb, vec3(0.299, 0.587, 0.114));
+      c.rgb = mix(vec3(l), c.rgb, uSaturation);
+      c.rgb = (c.rgb - 0.5) * uContrast + 0.5;
+      c.rgb *= vec3(1.02, 1.0, 0.97);
+      vec2 d = vUv - 0.5;
+      c.rgb *= 1.0 - dot(d, d) * uVignette * 1.6;
+      gl_FragColor = vec4(clamp(c.rgb, 0.0, 1.0), c.a);
+    }`,
 };
 
 export class Renderer {
@@ -24,31 +70,45 @@ export class Renderer {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.toneMappingExposure = 1.0;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.preset = QUALITY_PRESETS.medium;
     this.resolution = 'native';
     this.onResize = null; // callback(aspect)
-    this._resizeHandler = () => this.resize();
-    window.addEventListener('resize', this._resizeHandler);
+    this.composer = null;
+    window.addEventListener('resize', () => this.resize());
   }
 
-  /** Applica qualità e risoluzione. `scene` serve per aggiornare materiali/nebbia/luci. */
-  apply(settings, world) {
+  _buildComposer(scene, camera) {
+    const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+    const composer = new EffectComposer(this.renderer, target);
+    composer.addPass(new RenderPass(scene, camera));
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.18, 0.5, 0.97);
+    composer.addPass(this.bloomPass);
+    composer.addPass(new OutputPass());
+    composer.addPass(new ShaderPass(GradeShader));
+    this.composer = composer;
+  }
+
+  /** Applica qualità e risoluzione. */
+  apply(settings, world, camera) {
     this.preset = QUALITY_PRESETS[settings.quality] || QUALITY_PRESETS.medium;
     this.resolution = settings.resolution;
     const p = this.preset;
     const r = this.renderer;
-    const typeChanged = r.shadowMap.type !== p.shadowType || r.shadowMap.enabled !== p.shadows;
+    const changed = r.shadowMap.enabled !== p.shadows;
     r.shadowMap.enabled = p.shadows;
-    r.shadowMap.type = p.shadowType;
-    world?.applyQuality(p);
-    // Cambiare il tipo di ombre richiede di ricompilare gli shader.
-    if (typeChanged && world) {
-      world.scene.traverse((o) => {
+    if (world) {
+      if (!world.envMap) world.initEnvironment(r);
+      world.applyQuality(p);
+      if (p.post !== 'none' && !this.composer) this._buildComposer(world.scene, camera);
+      // Abilitare/disabilitare le ombre richiede di ricompilare gli shader.
+      if (changed) world.scene.traverse((o) => {
         const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
         mats.forEach((m) => (m.needsUpdate = true));
       });
     }
+    if (this.bloomPass) this.bloomPass.enabled = p.post === 'full';
     this.resize();
   }
 
@@ -59,19 +119,22 @@ export class Renderer {
     let w, h, ratio;
     if (fixed) {
       w = fixed.width; h = fixed.height;
-      ratio = Math.min(p.scale, 1); // a risoluzione fissa non si sovracampiona
+      ratio = Math.min(p.scale, 1);
     } else {
       w = window.innerWidth; h = window.innerHeight;
       ratio = Math.min(p.scale, window.devicePixelRatio || 1);
     }
     this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(w, h, false); // false: il CSS (100% x 100%) scala il canvas
-    this.drawWidth = Math.round(w * ratio);
-    this.drawHeight = Math.round(h * ratio);
+    if (this.composer) {
+      this.composer.setPixelRatio(ratio);
+      this.composer.setSize(w, h);
+    }
     this.onResize?.(w / h);
   }
 
   render(scene, camera) {
-    this.renderer.render(scene, camera);
+    if (this.composer && this.preset.post !== 'none') this.composer.render();
+    else this.renderer.render(scene, camera);
   }
 }

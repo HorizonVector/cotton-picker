@@ -1,14 +1,14 @@
 /**
- * Progression – upgrade del personaggio, utensili e calcolo delle statistiche effettive.
- * Le statistiche finali combinano: base + upgrade (Menu Abilità) + utensile equipaggiato.
+ * Progression – upgrade del personaggio, utensili (con potenziamenti) e
+ * calcolo delle statistiche effettive: base + upgrade + utensile equipaggiato.
  */
-import { UPGRADES, TOOLS, TOOL_BY_ID, upgradeCost } from '../config/balance.js';
+import { UPGRADES, TOOLS, TOOL_BY_ID, TOOL_MAX_LEVEL, upgradeCost, toolSpeed, toolUpgradeCost } from '../config/balance.js';
 
 export class Upgrades {
   constructor(levels = {}) {
     this.levels = {};
     for (const id of Object.keys(UPGRADES)) {
-      const l = levels[id] | 0;
+      const l = levels?.[id] | 0;
       this.levels[id] = Math.max(0, Math.min(UPGRADES[id].maxLevel, l));
     }
   }
@@ -40,9 +40,11 @@ export class Upgrades {
 }
 
 export class Toolbox {
-  constructor(owned = ['hands'], equipped = 'hands') {
-    this.owned = new Set(['hands', ...owned.filter((id) => TOOL_BY_ID[id])]);
+  constructor(owned = ['hands'], equipped = 'hands', levels = {}) {
+    this.owned = new Set(['hands', ...(owned || []).filter((id) => TOOL_BY_ID[id])]);
     this.equipped = this.owned.has(equipped) ? equipped : 'hands';
+    this.levels = {};
+    for (const t of TOOLS) this.levels[t.id] = Math.max(0, Math.min(TOOL_MAX_LEVEL, levels?.[t.id] | 0));
   }
 
   get tool() {
@@ -53,9 +55,29 @@ export class Toolbox {
     return this.owned.has(id);
   }
 
+  level(id) {
+    return this.levels[id];
+  }
+
+  isMax(id) {
+    return this.levels[id] >= TOOL_MAX_LEVEL;
+  }
+
+  /** Costo del prossimo potenziamento dell'utensile (null se al massimo). */
+  nextCost(id) {
+    return this.isMax(id) ? null : toolUpgradeCost(TOOL_BY_ID[id], this.levels[id]);
+  }
+
+  speed(id, level = this.levels[id]) {
+    return toolSpeed(TOOL_BY_ID[id], level);
+  }
+
   serialize() {
-    // Ordine stabile come in TOOLS.
-    return { owned: TOOLS.filter((t) => this.owned.has(t.id)).map((t) => t.id), equipped: this.equipped };
+    return {
+      owned: TOOLS.filter((t) => this.owned.has(t.id)).map((t) => t.id),
+      equipped: this.equipped,
+      levels: { ...this.levels },
+    };
   }
 }
 
@@ -64,12 +86,13 @@ export function computeStats(upgrades, toolbox) {
   const tool = toolbox.tool;
   return {
     capacity: upgrades.value('capacity'),
-    harvestTime: upgrades.value('harvestSpeed') / tool.speedMult,
+    harvestTime: upgrades.value('harvestSpeed') / toolbox.speed(tool.id),
     yieldPerCycle: upgrades.value('yield') + tool.yieldBonus,
     radius: upgrades.value('radius') + tool.radiusBonus,
     sellBonus: upgrades.value('sellBonus'),
     moveSpeed: upgrades.value('moveSpeed'),
     multi: tool.multi,
+    toolLevel: toolbox.level(tool.id),
     tool,
   };
 }

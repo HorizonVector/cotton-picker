@@ -17,7 +17,7 @@ export function createMainMenu({ onNew, onLoad, onSettings, hasSaves }) {
       ),
       h('p', { class: 'hint', style: { color: '#f3e7cf' } }, 'WASD muovi · Mouse guarda · E raccogli/interagisci · TAB abilità · ESC pausa'),
     ),
-    h('div', { class: 'version' }, 'prototipo v0.1 · Three.js'),
+    h('div', { class: 'version' }, 'prototipo v0.2 · Three.js'),
   );
 }
 
