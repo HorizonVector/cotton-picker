@@ -45,6 +45,8 @@ export class UIManager {
   /** Testo che sale e svanisce al centro (es. "+3 ☁️" o "+$40"). */
   popup(text, cls = '') {
     const el = h('div', { class: `popup ${cls}` }, text);
+    // Al massimo pochi popup insieme (raccolte rapidissime con gli utensili migliori).
+    while (this.popupLayer.children.length >= 6) this.popupLayer.firstChild.remove();
     this.popupLayer.append(el);
     setTimeout(() => el.remove(), 950);
   }

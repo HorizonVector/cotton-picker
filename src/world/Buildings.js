@@ -422,8 +422,10 @@ function buildMarket(lights, glass) {
   // Insegna.
   const price = COTTON_PRICE.toLocaleString('it-IT', { minimumFractionDigits: 2 });
   const signTex = makeSignTexture([{ text: 'PUNTO VENDITA', size: 70, color: '#1f5d33' }, { text: `${price} $ per ogni batuffolo`, size: 38, weight: 'normal', color: '#5b3a1e' }], { bg: '#fbf5e8', border: '#2f7d4f' });
-  add(s, rbox(3.0, 1.05, 0.1, 0.03), darkWood, 0, 4.05, 1.0);
-  add(s, new THREE.PlaneGeometry(2.8, 0.9), new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.8 }), 0, 4.05, 1.06).castShadow = false;
+  // L'insegna sta davanti alla gronda, sopra la mantovana (non attraversa il tetto).
+  add(s, rbox(3.0, 1.05, 0.1, 0.03), darkWood, 0, 3.85, 1.82);
+  add(s, new THREE.PlaneGeometry(2.8, 0.9), new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.8 }), 0, 3.85, 1.876).castShadow = false;
+  for (const sx of [-1.2, 1.2]) add(s, rbox(0.06, 0.5, 0.06, 0.015), M.iron, sx, 3.25, 1.78);
   // Bilancia a piatti (ottone) sul bancone.
   const brass = std(0xd4a640, { metalness: 0.75, roughness: 0.3 });
   add(s, rbox(0.6, 0.06, 0.36, 0.02), darkWood, -1.1, 1.36, 1.05);

@@ -9,6 +9,9 @@
 /** Versione del formato di salvataggio. v3: campo pieno (5 batuffoli a pianta), 0,25 $ a batuffolo. */
 export const SAVE_VERSION = 3;
 
+/** Numero con la virgola decimale italiana. */
+const it = (v, d = 2) => v.toLocaleString('it-IT', { minimumFractionDigits: d, maximumFractionDigits: d });
+
 /** Ogni batuffolo di cotone vale 0,25 $ al punto vendita (prima del bonus vendita). */
 export const COTTON_PRICE = 0.25;
 
@@ -47,7 +50,7 @@ export const UPGRADES = {
     baseCost: 8,
     growth: 1.9,
     value: (l) => BASE_STATS.harvestTime * (1 - 0.04 * l),
-    format: (v) => `${v.toFixed(2)} s/batuffolo`,
+    format: (v) => `${it(v)} s/batuffolo`,
   },
   yield: {
     name: 'Quantità per raccolta',
@@ -67,7 +70,7 @@ export const UPGRADES = {
     baseCost: 15,
     growth: 2.2,
     value: (l) => BASE_STATS.radius + l * 0.25,
-    format: (v) => `${v.toFixed(2)} m`,
+    format: (v) => `${it(v)} m`,
   },
   sellBonus: {
     name: 'Bonus valore vendita',
@@ -87,7 +90,7 @@ export const UPGRADES = {
     baseCost: 10,
     growth: 1.9,
     value: (l) => BASE_STATS.moveSpeed * (1 + l * 0.05),
-    format: (v) => `${v.toFixed(1)} m/s`,
+    format: (v) => `${it(v, 1)} m/s`,
   },
 };
 

@@ -6,9 +6,9 @@ import { h } from './dom.js';
 import { QUALITY_LEVELS, QUALITY_LABELS, RESOLUTIONS, FPS_CAPS } from '../logic/Settings.js';
 
 const QUALITY_NOTES = {
-  low: 'Niente ombre, risoluzione interna ridotta, nebbia vicina, niente erba.',
-  medium: 'Ombre standard (1024px), risoluzione piena, erba ridotta.',
-  high: 'Ombre morbide (2048px), alta densità di pixel, luce extra, tutta l\'erba.',
+  low: 'Niente ombre, risoluzione interna 75%, piante semplificate e visibili fino a ~75 m, poca erba e alberi.',
+  medium: 'Ombre 2048px, piante dettagliate vicino a te (fino a ~115 m), lampioni accesi di notte, correzione colore.',
+  high: 'Ombre 4096px anche delle piante, densità di pixel fino a 2×, piante fino a ~145 m, erba fitta, bagliore del sole.',
 };
 
 export function createSettingsScreen({ settings, onChange, onBack, title = 'Impostazioni' }) {

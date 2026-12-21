@@ -200,7 +200,7 @@ export class FieldView {
         near.skelOf[j] = idx;
         near.skelMeshOf[j] = mesh;
       });
-      mesh.castShadow = this.plantShadows;
+      mesh.castShadow = this.plantShadows && lod === 'high';
       mesh.receiveShadow = true;
       mesh.computeBoundingSphere();
       near.skel.push(mesh);
@@ -219,7 +219,7 @@ export class FieldView {
         bolls.setMatrixAt(j * BOLLS_PER_PLANT + k, k < stock ? bm : this._zero());
       }
     }
-    bolls.castShadow = this.plantShadows;
+    bolls.castShadow = this.plantShadows && lod === 'high';
     bolls.computeBoundingSphere();
     near.bolls = bolls;
     near.bollBase = base;
@@ -242,6 +242,8 @@ export class FieldView {
     if (c.nearLod === lod) return;
     for (const m of c.near.skel) m.geometry = lod === 'high' ? this.variants[m.userData.variant].high.geometry : this.variants[m.userData.variant].mid.geometry;
     c.near.bolls.geometry = lod === 'high' ? this.bollHigh : this.bollMid;
+    // Ombre delle piante solo per quelle vicine (dettaglio alto): costo contenuto.
+    for (const m of [...c.near.skel, c.near.bolls]) m.castShadow = this.plantShadows && lod === 'high';
     c.nearLod = lod;
   }
 
@@ -281,7 +283,7 @@ export class FieldView {
     this.plantShadows = !!preset.plantShadows;
     for (const c of this.chunks) {
       if (!c.near) continue;
-      for (const m of [...c.near.skel, c.near.bolls]) m.castShadow = this.plantShadows;
+      for (const m of [...c.near.skel, c.near.bolls]) m.castShadow = this.plantShadows && c.nearLod === 'high';
     }
   }
 

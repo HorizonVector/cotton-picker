@@ -122,7 +122,7 @@ export class HUD {
 
     this._set('tool', `${s.toolbox.equipped}/${s.stats.toolLevel}/${s.stats.harvestTime}`, () => {
       const st = s.stats;
-      this.bagTool.textContent = `🛠 ${st.tool.name}${st.toolLevel ? ` · liv. ${st.toolLevel}` : ''} · ${st.harvestTime.toFixed(2)} s/batuffolo`;
+      this.bagTool.textContent = `🛠 ${st.tool.name}${st.toolLevel ? ` · liv. ${st.toolLevel}` : ''} · ${st.harvestTime.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} s/batuffolo`;
     });
 
     const clock = clockString(s.dayTime);

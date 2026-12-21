@@ -57,25 +57,37 @@ Se chiudi la finestra con modifiche non salvate, il gioco chiede conferma.
 ## Come si gioca
 
 1. Mira una pianta con batuffoli bianchi entro il raggio (anello luminoso a terra) e tieni premuto **E**.
+   Ogni pianta ha **5 batuffoli**; a mani nude serve circa **2,5 secondi per batuffolo**: la pianta
+   oscilla mentre raccogli e dà una scossa a ogni batuffolo che stacchi.
 2. Ogni ciclo mette cotone nello **zaino**; quando è pieno l'HUD lampeggia in rosso.
    Il cotone **non ricresce**: quando una pianta è vuota sparisce con un'animazione.
-3. Torna all'**hub centrale**: al **Punto vendita** i due venditori comprano il cotone a **1 $ al pezzo**.
+3. Torna all'**hub centrale**: al **Punto vendita** i due venditori comprano il cotone a **0,25 $ a batuffolo**.
 4. Con **TAB** apri il Menu Abilità:
    * **Personaggio**: capienza zaino, mani svelte, quantità per raccolta, raggio, bonus vendita, passo svelto
-     (miglioramenti volutamente piccoli, con costi crescenti);
+     (miglioramenti volutamente piccoli, con costi crescenti: la velocità scende al massimo del 20%);
    * **Attrezzi**: potenzi di poco gli utensili che possiedi. Un utensile al massimo resta sempre
      più lento di quello successivo, quindi comprare l'attrezzo nuovo conviene sempre.
 5. Al **Chiosco attrezzi** compri ed equipaggi utensili: guanti, cesoie, raccoglitore rapido,
-   aspiracotone (cambiano velocità, resa, raggio, numero di piante per ciclo e animazione).
+   aspiracotone (cambiano velocità, resa, raggio, capienza, numero di piante per ciclo e animazione).
+   Il raccoglitore lavora 3 piante insieme e l'aspiracotone 6: servono per le aree grandi.
 6. Il cotone raccolto **si accumula**: il cartello di ogni cancello mostra quanto ne hai raccolto
    rispetto alla quota (70% del cotone delle aree già aperte). Raggiunta la quota, premi **E** al cancello.
-7. In basso a sinistra vedi la **percentuale di cotone raccolto** su tutti i campi (13.530 batuffoli).
+7. In basso a sinistra vedi la **percentuale di cotone raccolto** su tutti i campi (635.000 batuffoli:
+   2.000 piante nell'Area 1, 15.000 nella 2, 40.000 nella 3 e 70.000 nella 4).
+8. Il tempo scorre: **alba, mattina, pomeriggio, tramonto e notte** (l'orologio è sotto i soldi).
+   Una giornata dura 20 minuti, la notte passa più in fretta e i lampioni della piazza si accendono.
 
 ## Grafica
 
-Stile cartoon brillante: cielo a gradiente con nuvole, colline, montagne, lago, alberi,
-erbetta che ondeggia e **si piega al tuo passaggio**, piante di cotone realistiche
-(fusto e rami bruni, capsule scure, batuffoli bianchi, niente chioma verde).
+Stile cartoon brillante: cielo con **sole visibile**, luna e stelle e **ciclo giorno/notte**,
+nuvole lisce, colline con campagna coltivata a appezzamenti, siepi, fattorie con fienili, silos e
+mulini, montagne, lago, erbetta che ondeggia e **si piega al tuo passaggio**.
+Piante di cotone realistiche (fusto curvo e affusolato, rami ad arco, capsule a 5 brattee,
+batuffoli a 4 spicchi lisci) con tre livelli di dettaglio in base alla distanza.
+La **piazza centrale** è lastricata in pietra (texture ad alta risoluzione) con pozzo, panchine,
+carretto, bacheca, fioriere e lampioni, con forme squadrate e smussate.
+L'interfaccia è in stile cartoon arancio (pannelli con bordo crema, pulsanti a pillola,
+pulsanti rotondi gialli e barre con il tappo circolare), font *Lilita One* (licenza OFL).
 
 ## Struttura
 

@@ -127,10 +127,10 @@ function burr(slot, dir, rng, detail) {
   // `rng` qui è il generatore "decorativo": non influenza le posizioni dei batuffoli.
   const parts = [];
   const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
-  const n = detail === 'high' ? 5 : 4;
+  const n = detail === 'high' ? 5 : 3;
   for (let k = 0; k < n; k++) {
     const g = detail === 'high'
-      ? bractPetal(0.07 + rng() * 0.012, 0.022, 0.55 + rng() * 0.25, 4, 2)
+      ? bractPetal(0.07 + rng() * 0.012, 0.022, 0.55 + rng() * 0.25, 3, 1)
       : bractPetal(0.07, 0.024, 0.6, 1, 1);
     g.rotateZ(-0.25 - rng() * 0.15); // leggermente aperta verso l'alto
     g.rotateY((k / n) * Math.PI * 2 + rng() * 0.25);
@@ -140,7 +140,7 @@ function burr(slot, dir, rng, detail) {
     parts.push(clean(g));
   }
   // Piccolo ricettacolo sotto la capsula.
-  const cup = new THREE.SphereGeometry(0.016, detail === 'high' ? 8 : 4, detail === 'high' ? 4 : 2, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5);
+  const cup = new THREE.SphereGeometry(0.016, detail === 'high' ? 6 : 3, 2, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5);
   paint(cup, BRACT_IN);
   cup.applyQuaternion(q);
   cup.translate(slot.x, slot.y - 0.004, slot.z);
@@ -175,7 +175,7 @@ export function buildPlantSkeleton(seed = 1, detail = 'high') {
     new THREE.Vector3(lean.x * 0.7 + (rng() - 0.5) * 0.03, H * 0.66, lean.z * 0.7 + (rng() - 0.5) * 0.03),
     new THREE.Vector3(lean.x, H, lean.z),
   ];
-  const stem = taperedTube(stemPts, hi ? 10 : 3, hi ? 7 : 4, 0.02, 0.005, STEM_BASE, STEM_TIP);
+  const stem = taperedTube(stemPts, hi ? 8 : 3, hi ? 6 : 3, 0.02, 0.005, STEM_BASE, STEM_TIP);
   parts.push(stem.geo);
 
   // Rami fruttiferi a spirale (angolo aureo): 4 laterali + 1 in cima = 5 capsule.
@@ -194,7 +194,7 @@ export function buildPlantSkeleton(seed = 1, detail = 'high') {
     const p1 = base.clone().addScaledVector(out, len * 0.45).add(new THREE.Vector3(0, len * 0.12, 0));
     const tip = base.clone().addScaledVector(out, len).add(new THREE.Vector3(0, len * 0.55 + 0.02, 0));
     const pts = [base, p1, tip];
-    const br = taperedTube(pts, hi ? 5 : 2, hi ? 5 : 3, 0.0085 - t * 0.003, 0.0035, STEM_BASE.clone().lerp(STEM_TIP, t), STEM_TIP, true);
+    const br = taperedTube(pts, hi ? 4 : 2, hi ? 4 : 3, 0.0085 - t * 0.003, 0.0035, STEM_BASE.clone().lerp(STEM_TIP, t), STEM_TIP, true);
     parts.push(br.geo);
     const dir = br.curve.getTangentAt(1).lerp(new THREE.Vector3(0, 1, 0), 0.55).normalize();
     // Rametto secco secondario (solo dettaglio alto).
@@ -243,9 +243,10 @@ export function buildBoll(detail = 'high', seed = 7) {
   const hi = detail === 'high';
   const parts = [];
   const locks = 4;
+  if (!hi) return buildBollMid(rng);
   for (let k = 0; k < locks; k++) {
     const a = (k / locks) * Math.PI * 2 + (rng() - 0.5) * 0.25;
-    const g = new THREE.SphereGeometry(1, hi ? 10 : 5, hi ? 7 : 4);
+    const g = new THREE.SphereGeometry(1, 7, 5);
     const pos = g.attributes.position;
     const v = new THREE.Vector3();
     for (let i = 0; i < pos.count; i++) {
@@ -280,22 +281,43 @@ export function buildBoll(detail = 'high', seed = 7) {
   return geometry;
 }
 
+/** Batuffolo a media distanza: un solo volume liscio deformato in 4 lobi (~56 triangoli). */
+function buildBollMid() {
+  const g = new THREE.SphereGeometry(0.058, 8, 5);
+  const pos = g.attributes.position;
+  const v = new THREE.Vector3();
+  const col = new Float32Array(pos.count * 3);
+  const c = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const ang = Math.atan2(v.z, v.x);
+    const lobe = 1 + 0.16 * Math.cos(ang * 4);
+    v.x *= lobe; v.z *= lobe; v.y *= 0.72;
+    pos.setXYZ(i, v.x, v.y + 0.008, v.z);
+    c.copy(COTTON_BOTTOM).lerp(COTTON_TOP, Math.min(1, Math.max(0, (v.y + 0.04) / 0.07)) ** 0.7);
+    col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
+  }
+  g.computeVertexNormals();
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return clean(g);
+}
+
 /**
- * Pianta lontana in un'unica geometria economica (~50 triangoli):
+ * Pianta lontana in un'unica geometria economica (~26 triangoli):
  * fusto a 3 facce + 5 batuffoli ottaedrici alle posizioni dello scheletro `skel`.
  */
 export function buildFarPlant(skel) {
   const parts = [];
-  const stem = new THREE.CylinderGeometry(0.006, 0.018, skel.center.y * 1.25, 3, 1, true);
+  const stem = new THREE.CylinderGeometry(0.008, 0.02, skel.center.y * 1.25, 3, 1, true);
   stem.translate(0, skel.center.y * 0.62, 0);
   parts.push(clean(paint(stem.toNonIndexed(), STEM_BASE.clone().lerp(STEM_TIP, 0.4))));
   for (const s of skel.slots) {
-    const b = new THREE.OctahedronGeometry(0.068, 0);
-    b.scale(1, 0.85, 1);
+    const b = new THREE.TetrahedronGeometry(0.085, 0);
+    b.rotateX(Math.PI); // punta in basso, faccia piatta in alto: da lontano sembra un batuffolo
+    b.scale(1, 0.7, 1);
     b.translate(s.x, s.y, s.z);
-    const nb = b.toNonIndexed();
-    nb.computeVertexNormals();
-    parts.push(clean(paint(nb, new THREE.Color(0xf2efe7))));
+    b.computeVertexNormals();
+    parts.push(clean(paint(b, new THREE.Color(0xf2efe7))));
   }
   const geometry = mergeGeometries(parts);
   geometry.computeVertexNormals();

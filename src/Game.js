@@ -163,7 +163,7 @@ export class Game {
       const msg = {
         empty: 'Lo slot è vuoto.', corrupted: 'Salvataggio danneggiato.',
         version: 'Salvataggio di una versione più recente del gioco.',
-        oldVersion: 'Salvataggio della versione precedente (con ricrescita): non è compatibile, inizia una nuova partita.',
+        oldVersion: 'Salvataggio di una versione precedente del gioco (campo diverso): non è compatibile, inizia una nuova partita.',
       };
       this.ui.toast(msg[res.error] || 'Impossibile caricare.', { type: 'error' });
       return;

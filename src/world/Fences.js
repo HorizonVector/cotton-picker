@@ -52,9 +52,11 @@ export class Fences {
     this.boundaries = [];
     const wood = new THREE.MeshStandardMaterial({ map: makePlanksTexture('#8a5a33', 3), roughness: 0.9 });
     const gateMat = new THREE.MeshStandardMaterial({ map: makePlanksTexture('#b0532f', 6), roughness: 0.8 });
-    const postGeo = new THREE.CylinderGeometry(0.09, 0.11, 1.4, 7);
+    // Pali squadrati con cappello a piramide (forme meno tondeggianti).
+    const postGeo = new THREE.BoxGeometry(0.17, 1.4, 0.17);
     postGeo.translate(0, 0.7, 0);
-    const capGeo = new THREE.ConeGeometry(0.12, 0.16, 7);
+    const capGeo = new THREE.ConeGeometry(0.15, 0.16, 4);
+    capGeo.rotateY(Math.PI / 4);
 
     AREAS.forEach((area, i) => {
       const next = AREAS[i + 1];
@@ -120,7 +122,7 @@ export class Fences {
         pivot.position.set(g.x, 0, g.z);
         pivot.rotation.y = g.ry;
         for (const sx of [-1, 1]) {
-          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 3.4, 8), wood);
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.3, 3.4, 0.3), wood);
           post.position.set(sx * (GATE_HALF + 0.15), 1.7, 0);
           post.castShadow = true;
           pivot.add(post);

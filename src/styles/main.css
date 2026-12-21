@@ -42,7 +42,7 @@ button { font-family: inherit; }
 
 /* ---------- Schermate a tutto schermo (menu) ---------- */
 .screen {
-  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 20;
   background: radial-gradient(ellipse at center, rgba(20, 22, 35, 0.35), rgba(12, 14, 24, 0.78));
   backdrop-filter: blur(3px);
 }
@@ -58,7 +58,7 @@ button { font-family: inherit; }
   border: 5px solid var(--rim);
   border-radius: 30px;
   box-shadow: 0 0 0 4px var(--outline), inset 0 4px 0 rgba(255, 255, 255, 0.35), inset 0 -8px 0 rgba(120, 30, 5, 0.35), var(--shadow);
-  padding: 46px 30px 26px;
+  padding: 78px 30px 26px;
   min-width: 380px; max-width: min(1000px, 94vw); max-height: 90vh; overflow: auto;
   margin-top: 26px;
   scrollbar-width: thin; scrollbar-color: var(--wine) transparent;
@@ -94,7 +94,7 @@ button { font-family: inherit; }
 .logo p { font-family: var(--display); font-size: 20px; color: var(--cream); margin: 10px 0 0; text-shadow: 0 2px 0 var(--outline), 0 3px 10px rgba(0, 0, 0, 0.7); letter-spacing: 0.5px; }
 .menu-buttons { display: flex; flex-direction: column; gap: 14px; width: 330px; margin: 0 auto; }
 /* Menu principale: i pulsanti stanno su una "tavola" arancio. */
-.menu-board { padding: 26px 26px 22px; margin: 0 auto; width: max-content; min-width: 0; }
+.menu-board { padding: 26px 26px 22px !important; margin: 0 auto; width: max-content; min-width: 0; }
 
 /* ---------- Pulsanti ---------- */
 .btn {
@@ -177,7 +177,7 @@ input[type=range]::-moz-range-thumb { width: 22px; height: 22px; border-radius: 
 .modal-backdrop { position: absolute; inset: 0; background: rgba(10, 12, 22, 0.6); display: flex; align-items: center; justify-content: center; z-index: 50; }
 .modal { max-width: 480px; text-align: center; }
 .modal p { font-size: 17px; line-height: 1.45; font-weight: bold; text-shadow: 0 1px 0 var(--wine-2); }
-.toasts { position: absolute; top: 110px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 10px; align-items: center; pointer-events: none; z-index: 60; }
+.toasts { position: absolute; top: 150px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 10px; align-items: center; pointer-events: none; z-index: 60; }
 .toast {
   background: linear-gradient(180deg, var(--red-1), var(--wine)); color: var(--cream);
   padding: 9px 20px 11px; border-radius: 16px; border: 3px solid var(--rim); box-shadow: 0 0 0 3px var(--outline), 0 8px 20px rgba(0, 0, 0, 0.4);
