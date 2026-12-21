@@ -3,7 +3,7 @@
  */
 import { h } from './dom.js';
 
-export function createMainMenu({ onNew, onLoad, onSettings, hasSaves }) {
+export function createMainMenu({ onNew, onLoad, onSettings, onQuit, hasSaves }) {
   return h('div', { class: 'screen main-menu' },
     h('div', {},
       h('div', { class: 'logo' },
@@ -14,8 +14,9 @@ export function createMainMenu({ onNew, onLoad, onSettings, hasSaves }) {
         h('button', { class: 'btn primary', onclick: onNew }, 'Nuova partita'),
         h('button', { class: 'btn', onclick: onLoad, disabled: !hasSaves }, 'Carica'),
         h('button', { class: 'btn', onclick: onSettings }, 'Impostazioni'),
+        onQuit ? h('button', { class: 'btn danger', onclick: onQuit }, 'Esci dal gioco') : null,
       ),
-      h('p', { class: 'hint', style: { color: '#f3e7cf' } }, 'WASD muovi · Mouse guarda · E raccogli/interagisci · TAB abilità · ESC pausa'),
+      h('p', { class: 'hint', style: { color: '#f3e7cf' } }, `WASD muovi · Mouse guarda · E raccogli/interagisci · TAB abilità · ESC pausa${onQuit ? ' · F11 schermo intero' : ''}`),
     ),
     h('div', { class: 'version' }, 'prototipo v0.2 · Three.js'),
   );

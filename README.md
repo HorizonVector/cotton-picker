@@ -4,26 +4,44 @@ Gioco ideato da Luca. Prototipo in prima persona di **raccolta, vendita e progre
 raccogli il cotone, riempi lo zaino, vendilo al centro della mappa, migliora il personaggio,
 compra utensili e sblocca aree sempre più grandi.
 
-## Avvio rapido
+## Giocare sul PC (Windows) come programma
 
-Serve **Node.js 20.19 o più recente** ([nodejs.org](https://nodejs.org)).
+Il gioco è anche un **programma per PC** (Electron): si apre in una sua finestra, senza browser.
+
+### Scaricare il programma già pronto
+1. Su GitHub apri la scheda **Actions** → **Build Windows** → l'esecuzione più recente (spunta verde).
+2. In fondo alla pagina, in **Artifacts**, scarica **CottonPicker-Windows** (è uno .zip).
+3. Dentro trovi:
+   * `CottonPicker-Setup-x.y.z.exe` → installer (crea l'icona sul desktop e nel menu Start);
+   * `CottonPicker-Portable-x.y.z.exe` → versione portatile, si avvia con doppio clic senza installare.
+4. Windows potrebbe mostrare "Windows ha protetto il PC" perché l'exe non è firmato:
+   clicca **Ulteriori informazioni → Esegui comunque**.
+
+Ogni volta che si fa push su GitHub, la build riparte da sola e genera un nuovo .exe.
+Puoi avviarla anche a mano: **Actions → Build Windows → Run workflow**.
+
+### Lavorare sul gioco e modificarlo (sul tuo PC)
+Serve **Node.js 20.19 o più recente** ([nodejs.org](https://nodejs.org), versione LTS) e **Git**.
 
 ```bash
 git clone https://github.com/HorizonVector/cotton-picker.git
 cd cotton-picker
-npm install        # installa Three.js e Vite (una volta sola)
-npm run dev        # avvia il gioco su http://localhost:5173 e apre il browser
+npm install          # una volta sola (scarica Three.js, Vite, Electron)
+npm run app:dev      # apre il gioco nella finestra del programma; si aggiorna mentre modifichi src/
 ```
 
 Altri comandi:
 
 ```bash
-npm test           # test della logica di gioco (Node, senza browser)
-npm run build      # versione ottimizzata in dist/
-npm run preview    # prova la build di produzione
+npm run app          # compila e apre il programma come lo vedrà il giocatore
+npm run dist:win     # crea in release/ l'installer e la versione portatile .exe (da eseguire su Windows)
+npm run dev          # in alternativa: gioca nel browser su http://localhost:5173
+npm test             # test della logica di gioco
 ```
 
-Browser consigliati: Chrome, Edge o Firefox recenti (serve WebGL).
+Nel programma: **F11** schermo intero, pulsante **Esci dal gioco** nel menu principale.
+Salvataggi e impostazioni restano nel PC (`%APPDATA%\Cotton Picker`), anche aggiornando il gioco.
+Se chiudi la finestra con modifiche non salvate, il gioco chiede conferma.
 
 ## Comandi
 
@@ -72,6 +90,9 @@ src/engine/           renderer/qualità, game loop (FPS/V-Sync), input, audio si
 src/world/            scena 3D: hub, piante, recinzioni, giocatore, mira, utensile in mano, particelle
 src/ui/               menu, HUD, abilità, chiosco, impostazioni, slot
 src/styles/           CSS della UI
+electron/             programma per PC: finestra, schermo intero, chiusura sicura
+build/icon.png        icona del programma
+.github/workflows/    build automatica dell'.exe per Windows
 tests/                test della logica (npm test)
 docs/ARCHITETTURA.md  architettura e decisioni di design
 ```

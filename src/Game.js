@@ -289,6 +289,8 @@ export class Game {
       onNew: () => this.newGame(),
       onLoad: () => this._showSlots('load', () => this._showMainMenu()),
       onSettings: () => this._openSettings(() => this._showMainMenu()),
+      // Solo nel programma per PC (Electron): chiude la finestra.
+      onQuit: window.desktop ? () => window.desktop.quit() : null,
     }));
   }
 

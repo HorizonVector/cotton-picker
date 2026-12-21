@@ -74,6 +74,11 @@ export function createSettingsScreen({ settings, onChange, onBack, title = 'Impo
         h('label', {}, 'Sensibilità mouse'), range('sensitivity', 0.1, 3, 0.05, (v) => v.toFixed(2)),
         h('label', {}, 'Inverti asse Y'), toggle('invertY', 'Mouse invertito'),
         h('label', {}, 'Volume'), range('volume', 0, 1, 0.05, (v) => `${Math.round(v * 100)}%`),
+        // Solo nel programma per PC: finestra / schermo intero (anche con F11).
+        window.desktop ? [h('label', {}, 'Schermo intero'), h('button', {
+          class: 'btn small', style: { justifySelf: 'start' },
+          onclick: () => window.desktop.toggleFullscreen(),
+        }, 'Attiva / disattiva (F11)')] : null,
       ),
       h('div', { class: 'btn-row' }, h('button', { class: 'btn primary', onclick: onBack }, 'Fatto')),
     ),
