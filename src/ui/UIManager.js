@@ -19,17 +19,43 @@ export class UIManager {
     });
   }
 
-  /** Mostra una schermata (sostituendo la precedente). */
-  show(el) {
-    this.hide();
+  /**
+   * Mostra una schermata (sostituendo la precedente) con un'animazione fluida:
+   * lo sfondo sfuma e il pannello sale dal basso fino al centro.
+   * `instant` salta l'animazione (es. passaggio tra due menu affiancati).
+   */
+  show(el, { instant = false } = {}) {
+    const prev = this.screen;
+    if (prev && prev !== el) this._leave(prev, true);
     this.screen = el;
-    this.root.append(el);
+    clearTimeout(el._leaveTimer);
+    el.classList.remove('ui-leave');
+    if (!el.isConnected || prev !== el) {
+      this.root.append(el);
+      if (!instant) {
+        el.classList.remove('ui-enter');
+        void el.offsetWidth; // riavvia l'animazione anche su elementi riusati
+        el.classList.add('ui-enter');
+      }
+    }
     return el;
   }
 
   hide() {
-    this.screen?.remove();
+    if (this.screen) this._leave(this.screen, false);
     this.screen = null;
+  }
+
+  /** Uscita animata: il pannello scende e sfuma, poi l'elemento viene rimosso. */
+  _leave(el, quick) {
+    el.classList.remove('ui-enter');
+    el.classList.add('ui-leave');
+    if (quick) el.classList.add('quick');
+    clearTimeout(el._leaveTimer);
+    el._leaveTimer = setTimeout(() => {
+      el.classList.remove('ui-leave', 'quick');
+      if (this.screen !== el) el.remove();
+    }, quick ? 160 : 260);
   }
 
   toast(text, { type = '', duration = 2600 } = {}) {
@@ -55,7 +81,8 @@ export class UIManager {
   confirm(message, { ok = 'Conferma', cancel = 'Annulla', danger = false } = {}) {
     return new Promise((resolve) => {
       const close = (v) => {
-        backdrop.remove();
+        backdrop.classList.add('ui-leave');
+        setTimeout(() => backdrop.remove(), 200);
         window.removeEventListener('keydown', onKey, true);
         resolve(v);
       };
@@ -73,11 +100,12 @@ export class UIManager {
         ),
       );
       window.addEventListener('keydown', onKey, true);
+      backdrop.classList.add('ui-enter');
       this.root.append(backdrop);
     });
   }
 
   get modalOpen() {
-    return !!this.root.querySelector('.modal-backdrop');
+    return !!this.root.querySelector('.modal-backdrop:not(.ui-leave)');
   }
 }

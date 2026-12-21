@@ -58,6 +58,7 @@ export class Input {
   /** Richiede il Pointer Lock. Il browser può rifiutare (es. subito dopo ESC): gestito con onLockError. */
   lock() {
     if (this.locked) return;
+    this.lastLockRequest = performance.now();
     try {
       const p = this.target.requestPointerLock?.();
       if (p && typeof p.catch === 'function') p.catch(() => this.onLockError?.());

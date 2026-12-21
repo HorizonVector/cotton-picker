@@ -112,6 +112,9 @@ export class Game {
     this.fieldView?.setQuality(QUALITY_PRESETS[s.quality]);
     this.loop.configure({ vsync: s.vsync, fpsCap: s.fpsCap });
     this.player.sensitivity = s.sensitivity;
+    this.camera.fov = s.fov;
+    this.camera.updateProjectionMatrix();
+    this.renderer.renderer.toneMappingExposure = 1 + s.brightness;
     this.player.invertY = s.invertY;
     this.audio.setVolume(s.volume);
     saveSettings(this.storage, s);
@@ -221,8 +224,10 @@ export class Game {
         this.viewModel.root.visible = false;
         this.particles.pool.forEach((p) => { p.life = 0; p.mesh.visible = false; });
         this._showPreview(); // ricarica pulita: la sessione precedente viene scartata
+        document.body.classList.add('in-menu');
         this._showMainMenu();
       },
+      exit: () => document.body.classList.remove('in-menu'),
       update: (dt) => {
         this.menuAngle += dt * 0.04;
         const r = 34;
@@ -378,9 +383,15 @@ export class Game {
       if (this.sm.is(S.Playing)) this.sm.go(S.Paused);
     };
     // Click sul canvas durante il gioco senza Pointer Lock: riprova a bloccarlo.
-    this.input.target.addEventListener('click', () => {
-      if (this.sm.is(S.Playing) && !this.input.locked) this.input.lock();
-    });
+    // Nessun messaggio a schermo: qualunque click o tasto ripristina il controllo.
+    const relock = () => {
+      if (!this.sm.is(S.Playing) || this.input.locked || this.ui.screen) return;
+      // Una richiesta appena fatta (es. chiudendo un menu) è ancora in corso.
+      if (performance.now() - (this.input.lastLockRequest ?? -1e9) < 1500) return;
+      this.input.lock();
+    };
+    this.input.target.addEventListener('mousedown', relock);
+    window.addEventListener('keydown', (e) => { if (e.code !== 'Escape') relock(); });
   }
 
   // ======================================================================
@@ -475,18 +486,19 @@ export class Game {
         interaction: this.interaction,
         fps: this.loop.fps,
         showFps: this.settings.showFps,
-        lockLost: this.sm.is(GameState.Playing) && !this.input.locked,
       });
     }
     // Ciclo giorno/notte: in partita segue l'ora salvata; nel menu scorre lentamente.
     if (inGame) this.world.setTime(this.session.dayTime);
     else this.world.setTime((this.menuTime = (this.menuTime + dt / 600) % 1));
-    if (this.camShake > 0.01 && this.sm.is(GameState.Playing)) {
+    if (this.camShake > 0.01 && this.sm.is(GameState.Playing) && this.settings.cameraShake) {
       const k = this.camShake * this.camShake;
       this.camera.rotation.x += Math.sin(this.time * 55) * 0.007 * k;
       this.camera.rotation.z += Math.cos(this.time * 47) * 0.006 * k;
       this.camShake *= Math.exp(-dt * 9);
     }
+    // Nel menu principale lo sfondo è un dipinto a tutto schermo: niente 3D da disegnare.
+    if (this.sm.is(GameState.MainMenu)) return;
     this.world.update(dt, this.time, this.camera, inGame ? this.player.position : null);
     this.fieldView?.update(dt, this.time, this.camera);
     this.fences.update(dt);

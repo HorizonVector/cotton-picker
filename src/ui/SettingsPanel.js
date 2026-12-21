@@ -1,86 +1,144 @@
 /**
- * SettingsPanel – impostazioni condivise tra menu principale e menu di pausa.
+ * SettingsPanel – impostazioni condivise tra menu principale e menu di pausa,
+ * divise in schede: Gioco, Schermo, Grafica, Audio, Comandi.
  * Ogni modifica è applicata SUBITO (onChange) e salvata: non serve "Applica".
+ * Controlli: cursori, interruttori a due stati e selettori ◀ valore ▶.
  */
 import { h } from './dom.js';
-import { QUALITY_LEVELS, QUALITY_LABELS, RESOLUTIONS, FPS_CAPS } from '../logic/Settings.js';
+import { QUALITY_LEVELS, QUALITY_LABELS, RESOLUTIONS, FPS_CAPS, DEFAULT_SETTINGS } from '../logic/Settings.js';
+import { QUALITY_PRESETS } from '../engine/Renderer.js';
 
-const QUALITY_NOTES = {
-  low: 'Niente ombre, risoluzione interna 75%, piante semplificate e visibili fino a ~75 m, poca erba e alberi.',
-  medium: 'Ombre 2048px, piante dettagliate vicino a te (fino a ~115 m), lampioni accesi di notte, correzione colore.',
-  high: 'Ombre 4096px anche delle piante, densità di pixel fino a 2×, piante fino a ~145 m, erba fitta, bagliore del sole.',
-};
+const TABS = [['game', 'Gioco'], ['screen', 'Schermo'], ['graphics', 'Grafica'], ['audio', 'Audio'], ['controls', 'Comandi']];
+
+const QUALITY_DETAILS = (p) => [
+  ['Ombre', p.shadows ? `${p.shadowMap} px` : 'Disattivate'],
+  ['Ombre delle piante', p.plantShadows ? 'Attive' : 'Disattivate'],
+  ['Dettaglio piante', p.plantDetail === 'low' ? 'Semplice' : 'Alto'],
+  ['Distanza piante', `${p.plantFar} m`],
+  ['Erba', `${Math.round(p.grassBlades / 1000)} mila fili`],
+  ['Alberi e nuvole', `${Math.round(p.trees * 100)}%`],
+  ['Densità di pixel', p.scale >= 2 ? 'Fino a 2×' : p.scale < 1 ? '75%' : '100%'],
+  ['Lampioni di notte', p.pointLights ? 'Luce vera' : 'Solo bagliore'],
+  ['Bagliore (bloom)', p.post === 'full' ? 'Attivo' : 'Disattivato'],
+  ['Correzione colore', p.post === 'none' ? 'Disattivata' : 'Attiva'],
+];
+
+const CONTROLS = [
+  ['Muoviti', ['W', 'A', 'S', 'D']],
+  ['Corri', ['Shift']],
+  ['Guarda', ['Mouse']],
+  ['Raccogli (tieni premuto)', ['E', 'Click']],
+  ['Interagisci (vendi, chiosco, cancelli)', ['E']],
+  ['Menu abilità', ['TAB']],
+  ['Pausa', ['ESC']],
+];
 
 export function createSettingsScreen({ settings, onChange, onBack, title = 'Impostazioni' }) {
   let s = { ...settings };
+  const refreshers = [];
   const update = (patch) => {
     s = { ...s, ...patch };
     onChange(s);
+    refreshers.forEach((f) => f());
   };
 
-  // Qualità: pulsanti segmentati.
-  const qualityNote = h('div', { class: 'note' }, QUALITY_NOTES[s.quality]);
-  const qualityButtons = QUALITY_LEVELS.map((q) =>
-    h('button', {
-      class: q === s.quality ? 'active' : '',
-      onclick: (e) => {
-        qualityButtons.forEach((b) => b.classList.remove('active'));
-        e.currentTarget.classList.add('active');
-        qualityNote.textContent = QUALITY_NOTES[q];
-        update({ quality: q });
-      },
-    }, QUALITY_LABELS[q]),
-  );
+  const row = (label, control, cls = '') => h('div', { class: `set-row ${cls}` }, h('span', { class: 'set-label' }, label), h('div', { class: 'set-control' }, control));
 
-  const resolution = h('select', { onchange: (e) => update({ resolution: e.target.value }) },
-    RESOLUTIONS.map((r) => h('option', { value: r, selected: r === s.resolution }, r === 'native' ? 'Nativa (finestra)' : r.replace('x', ' × '))),
-  );
+  /** Interruttore a due stati (Disattivato / Attivo). */
+  const toggle = (key, off = 'Disattivato', on = 'Attivo') => {
+    const bOff = h('button', { onclick: () => update({ [key]: false }) }, off);
+    const bOn = h('button', { onclick: () => update({ [key]: true }) }, on);
+    const sync = () => { bOff.classList.toggle('active', !s[key]); bOn.classList.toggle('active', !!s[key]); };
+    sync(); refreshers.push(sync);
+    return h('div', { class: 'seg' }, bOff, bOn);
+  };
 
-  const fps = h('select', { onchange: (e) => update({ fpsCap: Number(e.target.value) }) },
-    FPS_CAPS.map((f) => h('option', { value: String(f), selected: f === s.fpsCap }, f === 0 ? 'Illimitato' : `${f} FPS`)),
-  );
+  /** Selettore ◀ valore ▶ che scorre una lista. */
+  const cycle = (key, values, fmt) => {
+    const label = h('span', { class: 'cycle-value' });
+    const move = (d) => {
+      const i = Math.max(0, values.indexOf(s[key]));
+      update({ [key]: values[(i + d + values.length) % values.length] });
+    };
+    const sync = () => { label.textContent = fmt(s[key]); };
+    sync(); refreshers.push(sync);
+    return h('div', { class: 'cycle' },
+      h('button', { class: 'arrow', onclick: () => move(-1), 'aria-label': 'Precedente' }, '◀'),
+      label,
+      h('button', { class: 'arrow', onclick: () => move(1), 'aria-label': 'Successivo' }, '▶'));
+  };
 
-  const toggle = (key, label) =>
-    h('label', { class: 'toggle' },
-      h('input', { type: 'checkbox', checked: s[key], onchange: (e) => update({ [key]: e.target.checked }) }),
-      label);
-
-  const range = (key, min, max, step, fmt) => {
-    const out = h('output', {}, fmt(s[key]));
+  /** Cursore con valore a destra; la parte piena è colorata. */
+  const slider = (key, min, max, step, fmt) => {
+    const out = h('output', {});
     const input = h('input', {
-      type: 'range', min, max, step, value: s[key],
-      oninput: (e) => {
-        const v = Number(e.target.value);
-        out.textContent = fmt(v);
-        update({ [key]: v });
-      },
+      type: 'range', min, max, step,
+      oninput: (e) => update({ [key]: Number(e.target.value) }),
     });
+    const sync = () => {
+      input.value = s[key];
+      out.textContent = fmt(s[key]);
+      input.style.setProperty('--fill', `${((s[key] - min) / (max - min)) * 100}%`);
+    };
+    sync(); refreshers.push(sync);
     return h('div', { class: 'range-row' }, input, out);
   };
 
-  return h('div', { class: 'screen' },
-    h('div', { class: 'panel' },
-      h('button', { class: 'close-x', title: 'Indietro', onclick: onBack }, '×'),
-      h('h2', {}, title),
-      h('div', { class: 'settings-grid' },
-        h('label', {}, 'Qualità grafica'), h('div', { class: 'seg' }, qualityButtons),
-        qualityNote,
-        h('label', {}, 'Risoluzione'), resolution,
-        h('div', { class: 'note' }, 'Risoluzioni fisse: il frame viene scalato a tutto schermo.'),
-        h('label', {}, 'Limite FPS'), fps,
-        h('label', {}, 'V-Sync'), toggle('vsync', 'Sincronizza con il monitor'),
-        h('div', { class: 'note' }, 'Disattivato: il gioco aggiorna senza attendere il refresh (rispettando il limite FPS).'),
-        h('label', {}, 'Contatore FPS'), toggle('showFps', 'Mostra in gioco'),
-        h('label', {}, 'Sensibilità mouse'), range('sensitivity', 0.1, 3, 0.05, (v) => v.toFixed(2)),
-        h('label', {}, 'Inverti asse Y'), toggle('invertY', 'Mouse invertito'),
-        h('label', {}, 'Volume'), range('volume', 0, 1, 0.05, (v) => `${Math.round(v * 100)}%`),
-        // Solo nel programma per PC: finestra / schermo intero (anche con F11).
-        window.desktop ? [h('label', {}, 'Schermo intero'), h('button', {
-          class: 'btn small', style: { justifySelf: 'start' },
-          onclick: () => window.desktop.toggleFullscreen(),
-        }, 'Attiva / disattiva (F11)')] : null,
+  // ---- Contenuto delle schede ----
+  const pages = {
+    game: [
+      row('Sensibilità del mouse', slider('sensitivity', 0.1, 3, 0.05, (v) => Math.round(v * 100))),
+      row('Campo visivo', slider('fov', 60, 100, 1, (v) => `${v}°`)),
+      row('Inverti asse Y', toggle('invertY')),
+      row('Oscillazione visuale', toggle('cameraShake', 'Disattiva', 'Attiva')),
+      row('Contatore FPS', toggle('showFps', 'Nascosto', 'Visibile')),
+    ],
+    screen: [
+      window.desktop ? row('Modalità schermo', h('div', { class: 'cycle' },
+        h('button', { class: 'arrow', onclick: () => window.desktop.toggleFullscreen() }, '◀'),
+        h('span', { class: 'cycle-value' }, 'Finestra / Schermo intero'),
+        h('button', { class: 'arrow', onclick: () => window.desktop.toggleFullscreen() }, '▶'))) : null,
+      row('Risoluzione', cycle('resolution', RESOLUTIONS, (r) => (r === 'native' ? 'Nativa (finestra)' : r.replace('x', ' × ')))),
+      row('Frequenza fotogrammi massima', cycle('fpsCap', FPS_CAPS, (f) => (f === 0 ? 'Illimitata' : `${f} FPS`))),
+      row('Sincronizzazione verticale', toggle('vsync')),
+      row('Luminosità', slider('brightness', -0.5, 0.5, 0.05, (v) => (v > 0 ? '+' : '') + v.toFixed(2).replace('.', ','))),
+    ],
+    graphics: (() => {
+      const details = h('div', { class: 'set-details' });
+      const sync = () => details.replaceChildren(...QUALITY_DETAILS(QUALITY_PRESETS[s.quality]).map(([k, v]) => row(k, h('div', { class: 'readonly' }, v), 'dim')));
+      sync(); refreshers.push(sync);
+      return [row('Preimpostazione', cycle('quality', QUALITY_LEVELS, (q) => QUALITY_LABELS[q])), details];
+    })(),
+    audio: [
+      row('Volume generale', slider('volume', 0, 1, 0.05, (v) => Math.round(v * 100))),
+    ],
+    controls: [
+      ...CONTROLS.map(([label, keys]) => row(label, h('div', { class: 'keys' }, keys.map((k) => h('kbd', {}, k))))),
+      window.desktop ? row('Schermo intero', h('div', { class: 'keys' }, h('kbd', {}, 'F11'))) : null,
+    ],
+  };
+
+  const body = h('div', { class: 'set-body' });
+  const tabButtons = {};
+  const showTab = (id) => {
+    for (const [k, b] of Object.entries(tabButtons)) b.classList.toggle('active', k === id);
+    body.replaceChildren(...pages[id].filter(Boolean));
+    body.classList.remove('swap'); void body.offsetWidth; body.classList.add('swap');
+  };
+  for (const [id, label] of TABS) tabButtons[id] = h('button', { class: 'tab', onclick: () => showTab(id) }, label);
+  showTab('game');
+
+  return h('div', { class: 'screen settings-screen' },
+    h('div', { class: 'settings-wrap' },
+      h('div', { class: 'tab-bar' }, Object.values(tabButtons)),
+      h('div', { class: 'panel settings-panel', 'aria-label': title }, body),
+      h('div', { class: 'hint-bar' },
+        h('span', {}, h('kbd', {}, 'ESC'), ' Indietro'),
+        h('span', { class: 'sep' }),
+        h('span', {}, 'Le modifiche si applicano subito'),
+        h('button', { class: 'link-btn', onclick: () => update({ ...DEFAULT_SETTINGS }) }, h('kbd', {}, '↺'), ' Ripristina predefiniti'),
+        h('button', { class: 'btn small primary', onclick: onBack }, 'Fatto'),
       ),
-      h('div', { class: 'btn-row' }, h('button', { class: 'btn primary', onclick: onBack }, 'Fatto')),
     ),
   );
 }

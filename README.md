@@ -48,11 +48,13 @@ Se chiudi la finestra con modifiche non salvate, il gioco chiede conferma.
 | Tasto | Azione |
 |-------|--------|
 | WASD / frecce | Muoviti · **Shift** corri · **Spazio** salta |
-| Mouse | Guarda (clicca sul gioco se il cursore non è bloccato) |
+| Mouse | Guarda (se il cursore si sblocca basta un click o un tasto) |
 | **E** o **click sinistro** (tieni premuto) | Raccogli il cotone dalla pianta mirata |
 | **E** | Vendi al punto vendita · apri il chiosco · usa una chiave al cancello |
 | **TAB** | Menu Abilità |
 | **ESC** | Menu di pausa (Salva, Impostazioni, Torna al menu) |
+
+L'elenco dei comandi è anche nelle Impostazioni, scheda **Comandi**.
 
 ## Come si gioca
 
@@ -86,8 +88,14 @@ Piante di cotone realistiche (fusto curvo e affusolato, rami ad arco, capsule a 
 batuffoli a 4 spicchi lisci) con tre livelli di dettaglio in base alla distanza.
 La **piazza centrale** è lastricata in pietra (texture ad alta risoluzione) con pozzo, panchine,
 carretto, bacheca, fioriere e lampioni, con forme squadrate e smussate.
-L'interfaccia è in stile cartoon arancio (pannelli con bordo crema, pulsanti a pillola,
-pulsanti rotondi gialli e barre con il tappo circolare), font *Lilita One* (licenza OFL).
+L'interfaccia è pulita: pannelli crema arrotondati, schede e pulsanti a pillola verde chiaro
+(quello attivo/principale arancio), interruttori e cursori verde scuro, selettori ◀ valore ▶.
+Ogni schermata entra con un'animazione fluida (sale dal basso fino al centro). Le impostazioni
+sono divise in schede: **Gioco, Schermo, Grafica, Audio, Comandi**. Il menu iniziale ha come
+sfondo un dipinto del campo di cotone (`public/menu-bg.jpg`) con il logo "Cotton Picker" in SVG.
+Font: *Nunito* (interfaccia) e *Lilita One* (logo e numeri), entrambi con licenza OFL.
+La mano in prima persona ha dita a tre falangi con unghie, polso e manica con polsino, e le
+dita si chiudono a pinza mentre raccogli.
 
 ## Struttura
 

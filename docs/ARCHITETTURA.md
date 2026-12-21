@@ -50,8 +50,10 @@ Le transizioni permesse sono elencate in `core/StateMachine.js`; le altre vengon
 * Mappa a **anelli quadrati concentrici** attorno all'hub centrale (chiosco + punto vendita).
   Area 1: lato 54 m, Area 2: 136 m, Area 3: 240 m, Area 4: 352 m (terreno di gioco 400×400 m).
   Oltre: campagna coltivata con fattorie, colline, montagne e lago.
-* Piante in **file fitte** (1,2 m tra le file, 0,7 m sulla fila) che riempiono tutta l'area
-  (restano liberi i viottoli verso i cancelli): 2.000 / 15.000 / 40.000 / 70.000 piante,
+* Piante in **file fitte** (1,2 m tra le file, circa 0,7 m sulla fila) che riempiono tutta l'area
+  (restano liberi i viottoli verso i cancelli). La distanza sulla fila si adatta a ogni area
+  perché le celle siano quasi esattamente quante le piante: nessuna radura o "buco" verde;
+  le poche celle in più (<0,3%) sono saltate a caso, sparse: 2.000 / 15.000 / 40.000 / 70.000 piante,
   5 batuffoli ciascuna (635.000 batuffoli in tutto). Una griglia spaziale (celle di 4 m) trova
   in tempo costante le piante vicine al giocatore.
 * Ogni pianta ha `stock` batuffoli; il cotone **non ricresce**: a 0 la pianta sparisce con un'animazione.

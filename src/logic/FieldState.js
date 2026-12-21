@@ -8,7 +8,7 @@
  * (ROW_SPACING tra le file, PLANT_SPACING sulla fila) che riempiono tutta
  * l'area, lasciando liberi solo i viottoli verso i cancelli. Le dimensioni
  * delle aree (balance.js) sono calcolate perché ci stiano `plants` piante;
- * le poche celle in eccesso (quelle col rumore più basso) restano radure.
+ * le poche celle in eccesso vengono saltate in modo uniforme (niente radure).
  * Una griglia spaziale (GRID_CELL) rende veloce trovare le piante vicine
  * anche con oltre 100.000 piante.
  * Tutto è deterministico dal seme: il salvataggio memorizza solo seme + stock.
@@ -44,24 +44,39 @@ export function makeNoise(seed) {
 export function generatePlantPositions(areaIndex, seed) {
   const area = AREAS[areaIndex];
   const inner = areaIndex === 0 ? HUB_HALF : AREAS[areaIndex - 1].half;
-  const rng = mulberry32((seed ^ Math.imul(areaIndex + 1, 0x9e3779b1)) >>> 0);
-  const noise = makeNoise((seed + areaIndex * 7919) | 0);
-  const cand = [];
-  for (let z = -area.half + EDGE_MARGIN; z <= area.half - EDGE_MARGIN; z += ROW_SPACING) {
-    // Ogni fila ha un piccolo sfasamento, come una semina reale.
-    const rowShift = rng() * PLANT_SPACING;
-    for (let x = -area.half + EDGE_MARGIN + rowShift; x <= area.half - EDGE_MARGIN; x += PLANT_SPACING) {
-      const jx = x + (rng() - 0.5) * 0.16;
-      const jz = z + (rng() - 0.5) * 0.1;
-      const m = Math.max(Math.abs(jx), Math.abs(jz));
-      if (m < inner + EDGE_MARGIN || m > area.half - EDGE_MARGIN) continue;
-      if (Math.abs(jx) < PATH_HALF || Math.abs(jz) < PATH_HALF) continue; // viottoli verso i cancelli
-      cand.push({ x: jx, z: jz, p: noise(jx, jz) + rng() * 0.05 });
+  const cells = (spacing) => {
+    const rng = mulberry32((seed ^ Math.imul(areaIndex + 1, 0x9e3779b1)) >>> 0);
+    const cand = [];
+    for (let z = -area.half + EDGE_MARGIN; z <= area.half - EDGE_MARGIN; z += ROW_SPACING) {
+      // Ogni fila ha un piccolo sfasamento, come una semina reale.
+      const rowShift = rng() * spacing;
+      for (let x = -area.half + EDGE_MARGIN + rowShift; x <= area.half - EDGE_MARGIN; x += spacing) {
+        const jx = x + (rng() - 0.5) * 0.16;
+        const jz = z + (rng() - 0.5) * 0.1;
+        const m = Math.max(Math.abs(jx), Math.abs(jz));
+        if (m < inner + EDGE_MARGIN || m > area.half - EDGE_MARGIN) continue;
+        if (Math.abs(jx) < PATH_HALF || Math.abs(jz) < PATH_HALF) continue; // viottoli verso i cancelli
+        cand.push({ x: jx, z: jz, k: rng() });
+      }
     }
+    return cand;
+  };
+  // La distanza tra le piante lungo la fila si adatta all'area, così le celle
+  // sono quasi esattamente quante le piante: il campo è pieno e uniforme,
+  // senza radure né "buchi" verdi.
+  let spacing = PLANT_SPACING;
+  let cand = cells(spacing);
+  for (let it = 0; it < 6 && cand.length > area.plants * 1.003; it++) {
+    spacing *= (cand.length / area.plants) * 0.999;
+    cand = cells(spacing);
   }
-  // Se ci sono più celle che piante, le celle col rumore più basso restano radure.
-  cand.sort((a, b) => b.p - a.p);
-  const chosen = cand.slice(0, Math.min(area.plants, cand.length));
+  while (cand.length < area.plants && spacing > 0.3) {
+    spacing *= 0.998;
+    cand = cells(spacing);
+  }
+  // Le pochissime celle in più (meno dello 0,3%) vengono saltate a caso, sparse.
+  const want = Math.min(area.plants, cand.length);
+  const chosen = cand.length > want ? [...cand].sort((a, b) => a.k - b.k).slice(0, want) : cand;
   // Ordine per fila (z, poi x): comodo per il debug e stabile.
   chosen.sort((a, b) => a.z - b.z || a.x - b.x);
   const out = new Float32Array(chosen.length * 2);

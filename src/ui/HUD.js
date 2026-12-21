@@ -29,14 +29,9 @@ export class HUD {
     this.tool = h('div', { class: 'hud-box hud-tool' },
       h('div', { class: 'label' }, '☁️ Cotone raccolto in tutti i campi'),
       this.globalPct, h('div', { class: 'bar' }, this.globalFill), this.globalText);
-    this.help = h('div', { class: 'hud-box hud-help' },
-      h('div', {}, h('b', {}, 'WASD'), 'muovi  ', h('b', {}, 'Shift'), 'corri'),
-      h('div', {}, h('b', {}, 'E/Click'), 'raccogli · interagisci'),
-      h('div', {}, h('b', {}, 'TAB'), 'abilità  ', h('b', {}, 'ESC'), 'pausa'));
     this.fps = h('div', { class: 'hud-fps' });
     this.clock = h('div', { class: 'hud-clock' });
     this.prompt = h('div', { class: 'prompt hidden' });
-    this.resume = h('div', { class: 'click-to-resume hidden' }, '🖱 Clicca per riprendere il controllo');
 
     const svgNS = 'http://www.w3.org/2000/svg';
     this.ring = document.createElementNS(svgNS, 'svg');
@@ -54,8 +49,8 @@ export class HUD {
     this.ring.append(bg, fg);
 
     this.el = h('div', { class: 'hud hidden' },
-      this.money, this.clock, this.bag, this.area, this.tool, this.help, this.fps,
-      h('div', { class: 'crosshair' }), this.ring, this.prompt, this.resume);
+      this.money, this.clock, this.bag, this.area, this.tool, this.fps,
+      h('div', { class: 'crosshair' }), this.ring, this.prompt);
     root.prepend(this.el);
     this._last = {};
   }
@@ -77,7 +72,7 @@ export class HUD {
     fn(value);
   }
 
-  update({ session, playerPos, interaction, fps, showFps, lockLost }) {
+  update({ session, playerPos, interaction, fps, showFps }) {
     const s = session;
     this._set('money', s.money, () => {
       this.money.replaceChildren(fmtMoney(s.money), h('small', {}, `Guadagnato in totale: ${fmtMoney(s.totalEarned)}`));
@@ -146,6 +141,5 @@ export class HUD {
     this.ring.style.opacity = prog > 0 ? 1 : 0;
     this.ringFg.setAttribute('stroke-dashoffset', String(RING_C * (1 - prog)));
 
-    this.resume.classList.toggle('hidden', !lockLost);
   }
 }

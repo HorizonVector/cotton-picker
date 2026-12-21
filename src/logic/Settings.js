@@ -18,6 +18,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
   sensitivity: 1.0, // moltiplicatore 0.1 – 3.0
   invertY: false,
   volume: 0.6,      // 0 – 1
+  fov: 75,          // campo visivo verticale, gradi 60 – 100
+  cameraShake: true, // scossa della visuale a ogni batuffolo
+  brightness: 0,    // -0.5 – +0.5 (esposizione)
 });
 
 export function sanitizeSettings(s = {}) {
@@ -32,6 +35,9 @@ export function sanitizeSettings(s = {}) {
     sensitivity: num(s.sensitivity, 0.1, 3, d.sensitivity),
     invertY: typeof s.invertY === 'boolean' ? s.invertY : d.invertY,
     volume: num(s.volume, 0, 1, d.volume),
+    fov: Math.round(num(s.fov, 60, 100, d.fov)),
+    cameraShake: typeof s.cameraShake === 'boolean' ? s.cameraShake : d.cameraShake,
+    brightness: num(s.brightness, -0.5, 0.5, d.brightness),
   };
 }
 
