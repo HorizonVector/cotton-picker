@@ -11,8 +11,8 @@
     "test": "node --test tests/*.test.js",
     "app": "vite build && electron .",
     "app:dev": "node scripts/dev-app.mjs",
-    "dist:win": "vite build && electron-builder --win --x64",
-    "dist": "vite build && electron-builder"
+    "dist:win": "vite build && electron-builder --win --x64 --publish never",
+    "dist": "vite build && electron-builder --publish never"
   },
   "devDependencies": {
     "electron": "^45.8.2",
