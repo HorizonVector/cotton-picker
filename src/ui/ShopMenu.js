@@ -14,7 +14,7 @@ export class ShopMenu {
     this.el = h('div', { class: 'screen' },
       h('div', { class: 'panel' },
         h('button', { class: 'close-x', title: 'Chiudi (ESC)', onclick: onClose }, '×'),
-        h('h2', {}, '🛠 Chiosco attrezzi'),
+        h('h2', {}, 'Chiosco attrezzi'),
         h('p', { class: 'subtitle' }, "Un solo utensile alla volta: cambia velocità, resa, raggio e animazione. Potenziali dal Menu Abilità (TAB → Attrezzi)."),
         this.wallet,
         this.cards,
@@ -26,7 +26,7 @@ export class ShopMenu {
 
   render(flashId = null) {
     const s = this.session;
-    this.wallet.textContent = `💰 Saldo: ${fmtMoney(s.money)}`;
+    this.wallet.textContent = `💰 ${fmtMoney(s.money)}`;
     this.cards.replaceChildren(...TOOLS.map((t) => {
       const owned = s.toolbox.owns(t.id);
       const equipped = s.toolbox.equipped === t.id;
@@ -34,9 +34,10 @@ export class ShopMenu {
       const swatch = h('div', { class: 'tool-swatch', style: { background: `#${t.color.toString(16).padStart(6, '0')}` } });
       const stats = [
         `Velocità ×${t.speed.toLocaleString('it-IT')} (max ×${t.maxSpeed.toLocaleString('it-IT')})`,
-        t.yieldBonus ? `+${t.yieldBonus} pezzi/ciclo` : null,
+        t.yieldBonus ? `+${t.yieldBonus} batuffoli/ciclo` : null,
         t.radiusBonus ? `+${t.radiusBonus.toLocaleString('it-IT')} m raggio` : null,
         t.multi > 1 ? `${t.multi} piante insieme` : null,
+        t.capacityBonus ? `+${t.capacityBonus} capienza` : null,
       ].filter(Boolean).join(' · ');
       let button;
       if (equipped) button = h('button', { class: 'btn small buy', disabled: true }, 'Equipaggiato');

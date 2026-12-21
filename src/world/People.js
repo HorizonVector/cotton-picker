@@ -4,7 +4,11 @@
  * verso il giocatore) e un saluto quando vendi.
  */
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { makePlaidTexture } from './textures.js';
+
+/** Parallelepipedo smussato: forme squadrate ma levigate. */
+const rb = (w, h, d, r) => new RoundedBoxGeometry(w, h, d, 3, r);
 
 const mat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.75, ...extra });
 
@@ -30,17 +34,15 @@ export function createPerson(opts) {
 
   // Gambe e scarpe.
   for (const sx of [-0.11, 0.11]) {
-    part(new THREE.CapsuleGeometry(0.075, 0.62, 4, 10), pants, sx, 0.45, 0, body);
-    part(new THREE.BoxGeometry(0.13, 0.08, 0.24), shoe, sx, 0.04, 0.04, body);
+    part(rb(0.15, 0.78, 0.16, 0.05), pants, sx, 0.45, 0, body);
+    part(rb(0.15, 0.09, 0.26, 0.035), shoe, sx, 0.045, 0.04, body);
   }
   // Busto.
-  const torso = part(new THREE.CapsuleGeometry(0.2, 0.42, 6, 14), shirt, 0, 1.08, 0, body);
-  torso.scale.set(1, 1, 0.72);
+  part(rb(0.46, 0.62, 0.3, 0.1), shirt, 0, 1.1, 0, body);
   if (opts.overalls) {
-    const ov = part(new THREE.CapsuleGeometry(0.205, 0.22, 6, 14), pants, 0, 0.95, 0.005, body);
-    ov.scale.set(1, 1, 0.74);
-    part(new THREE.BoxGeometry(0.2, 0.18, 0.05), pants, 0, 1.13, 0.14, body);
-    for (const sx of [-0.09, 0.09]) part(new THREE.BoxGeometry(0.04, 0.3, 0.03), pants, sx, 1.28, 0.13, body);
+    part(rb(0.47, 0.3, 0.31, 0.09), pants, 0, 0.92, 0.003, body);
+    part(rb(0.22, 0.2, 0.05, 0.015), pants, 0, 1.13, 0.15, body);
+    for (const sx of [-0.09, 0.09]) part(rb(0.045, 0.32, 0.03, 0.01), pants, sx, 1.28, 0.15, body);
   }
   if (opts.apron) {
     const ap = part(new THREE.BoxGeometry(0.36, 0.62, 0.03), mat(opts.apron), 0, 0.98, 0.15, body);
@@ -51,10 +53,10 @@ export function createPerson(opts) {
   const arms = [];
   for (const sx of [-1, 1]) {
     const pivot = new THREE.Group();
-    pivot.position.set(sx * 0.27, 1.36, 0);
-    const arm = part(new THREE.CapsuleGeometry(0.06, 0.48, 4, 10), shirt, 0, -0.3, 0, pivot);
+    pivot.position.set(sx * 0.3, 1.36, 0);
+    const arm = part(rb(0.12, 0.56, 0.13, 0.05), shirt, 0, -0.3, 0, pivot);
     arm.rotation.z = sx * 0.08;
-    part(new THREE.SphereGeometry(0.065, 12, 10), skin, sx * 0.02, -0.6, 0, pivot);
+    part(rb(0.11, 0.12, 0.11, 0.045), skin, sx * 0.02, -0.62, 0, pivot);
     pivot.rotation.z = sx * 0.12;
     body.add(pivot);
     arms.push(pivot);

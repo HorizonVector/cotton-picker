@@ -5,6 +5,7 @@
 import { h, fmtMoney } from './dom.js';
 import { AREAS } from '../config/balance.js';
 import { areaIndexAt } from '../logic/FieldState.js';
+import { clockString, phaseName } from '../logic/DayTime.js';
 
 const RING_R = 26;
 const RING_C = 2 * Math.PI * RING_R;
@@ -33,6 +34,7 @@ export class HUD {
       h('div', {}, h('b', {}, 'E/Click'), 'raccogli · interagisci'),
       h('div', {}, h('b', {}, 'TAB'), 'abilità  ', h('b', {}, 'ESC'), 'pausa'));
     this.fps = h('div', { class: 'hud-fps' });
+    this.clock = h('div', { class: 'hud-clock' });
     this.prompt = h('div', { class: 'prompt hidden' });
     this.resume = h('div', { class: 'click-to-resume hidden' }, '🖱 Clicca per riprendere il controllo');
 
@@ -52,7 +54,7 @@ export class HUD {
     this.ring.append(bg, fg);
 
     this.el = h('div', { class: 'hud hidden' },
-      this.money, this.bag, this.area, this.tool, this.help, this.fps,
+      this.money, this.clock, this.bag, this.area, this.tool, this.help, this.fps,
       h('div', { class: 'crosshair' }), this.ring, this.prompt, this.resume);
     root.prepend(this.el);
     this._last = {};
@@ -120,7 +122,14 @@ export class HUD {
 
     this._set('tool', `${s.toolbox.equipped}/${s.stats.toolLevel}/${s.stats.harvestTime}`, () => {
       const st = s.stats;
-      this.bagTool.textContent = `🛠 ${st.tool.name}${st.toolLevel ? ` · liv. ${st.toolLevel}` : ''} · ${st.harvestTime.toFixed(2)} s/ciclo`;
+      this.bagTool.textContent = `🛠 ${st.tool.name}${st.toolLevel ? ` · liv. ${st.toolLevel}` : ''} · ${st.harvestTime.toFixed(2)} s/batuffolo`;
+    });
+
+    const clock = clockString(s.dayTime);
+    this._set('clock', clock, () => {
+      const ph = phaseName(s.dayTime);
+      const icon = { Notte: '🌙', Alba: '🌅', Mattina: '☀️', Pomeriggio: '🌤', Tramonto: '🌇' }[ph];
+      this.clock.replaceChildren(h('span', { class: 'ico' }, icon), h('b', {}, clock), h('small', {}, ph));
     });
 
     this.fps.classList.toggle('hidden', !showFps);

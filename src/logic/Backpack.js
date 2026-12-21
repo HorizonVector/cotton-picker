@@ -32,7 +32,7 @@ export class Backpack {
 
   /** Valore del contenuto con un dato bonus vendita (0.05 = +5%). */
   value(sellBonus = 0) {
-    return Math.round(this.count * COTTON_PRICE * (1 + sellBonus));
+    return Math.round(this.count * COTTON_PRICE * (1 + sellBonus) * 100) / 100;
   }
 
   /** Svuota lo zaino e restituisce { units, value }. */

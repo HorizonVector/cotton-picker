@@ -50,23 +50,40 @@ test('il campo è deterministico, fitto e con il numero di piante previsto', () 
   assert.ok(close / (p.length / 2) > 0.9);
 });
 
-test('aree progressivamente più grandi e circa il triplo delle piante della v1', () => {
+test('aree piene: 2.000 / 15.000 / 40.000 / 70.000 piante, 5 batuffoli ciascuna', () => {
   for (let i = 1; i < AREAS.length; i++) {
     assert.ok(AREAS[i].half > AREAS[i - 1].half);
     assert.ok(AREAS[i].plants > AREAS[i - 1].plants);
   }
-  assert.deepEqual(AREAS.map((a) => a.plants), [210, 450, 780, 1200]);
+  assert.deepEqual(AREAS.map((a) => a.plants), [2000, 15000, 40000, 70000]);
+  assert.ok(AREAS.every((a) => a.stock === 5));
+  assert.equal(TOTAL_COTTON, 127000 * 5);
 });
 
-test('lo zaino non supera mai la capienza e ogni pezzo vale 1 $', () => {
+test('ricerca delle piante vicine con la griglia = ricerca esaustiva', () => {
+  const f = new FieldState(9);
+  for (const [x, z, r] of [[15, 15, 2.5], [-40, 3, 4], [0, -100, 3.2], [170, 170, 6]]) {
+    const fast = [];
+    f.forEachNear(x, z, r, (a, i) => fast.push(`${a}:${i}`));
+    const slow = [];
+    f.areas.forEach((area, a) => {
+      for (let i = 0; i < area.count; i++)
+        if (Math.hypot(area.positions[i * 2] - x, area.positions[i * 2 + 1] - z) <= r) slow.push(`${a}:${i}`);
+    });
+    assert.deepEqual(fast.sort(), slow.sort());
+    assert.ok(slow.length > 0, `piante vicino a ${x},${z}`);
+  }
+});
+
+test('lo zaino non supera mai la capienza e ogni batuffolo vale 0,25 $', () => {
   const bp = new Backpack();
   assert.equal(bp.add(15, 20), 15);
   assert.equal(bp.add(15, 20), 5);
   assert.ok(bp.isFull(20));
   assert.equal(bp.add(3, 20), 0);
-  assert.equal(COTTON_PRICE, 1);
-  assert.equal(bp.value(0), 20);
-  assert.equal(bp.value(0.1), 22);
+  assert.equal(COTTON_PRICE, 0.25);
+  assert.equal(bp.value(0), 5);
+  assert.equal(bp.value(0.1), 5.5);
 });
 
 test('il cotone non ricresce: una pianta svuotata resta esaurita', () => {
@@ -96,8 +113,9 @@ test('zaino pieno durante la raccolta: prende solo ciò che entra, il resto rest
 test('vendita, upgrade con costi crescenti e saldo insufficiente', () => {
   const { s } = newSession();
   s.harvestCycle([[0, 0]]);
-  assert.equal(s.sell().value, 1);
-  assert.equal(s.money, 1);
+  assert.equal(s.stats.harvestTime, 2.5);
+  assert.equal(s.sell().value, 0.25);
+  assert.equal(s.money, 0.25);
   assert.equal(s.buyUpgrade('capacity').reason, 'money');
   s.money = 10_000;
   const c0 = upgradeCost('capacity', 0), c1 = upgradeCost('capacity', 1);
@@ -160,7 +178,7 @@ test('non si raccoglie in aree bloccate', () => {
 test('percentuale globale e vittoria quando tutto il cotone è raccolto', () => {
   const { s, events } = newSession(3);
   assert.equal(s.field.total, TOTAL_COTTON);
-  s.upgrades.levels.capacity = 10; s._refreshStats();
+  s.upgrades.levels.capacity = 15; s.upgrades.levels.yield = 2; s._refreshStats();
   for (let a = 0; a < AREAS.length; a++) {
     if (a > 0) assert.ok(s.openGate(AREAS[a].id).ok, `cancello ${a + 1}`);
     harvestArea(s, a);
@@ -175,7 +193,7 @@ test('salvataggio/caricamento: round-trip completo e slot occupato', () => {
   const saves = new SaveSystem(storage, 3);
   const { s, bus } = newSession(7);
   s.money = 500; s.buyTool('gloves'); s.upgradeTool('gloves'); s.buyUpgrade('radius');
-  s.harvestCycle([[0, 3]]); s.harvestCycle([[0, 3]]); s.harvestCycle([[0, 3]]);
+  for (let k = 0; k < 5; k++) s.harvestCycle([[0, 3]]);
   s.player = { x: 4, y: 0, z: -12, yaw: 1.2, pitch: -0.3 };
   assert.ok(s.dirty);
   assert.ok(saves.save(1, s).ok);

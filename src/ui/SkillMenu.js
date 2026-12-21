@@ -16,20 +16,30 @@ export class SkillMenu {
     this.onUpgradeTool = onUpgradeTool;
     this.wallet = h('div', { class: 'wallet' });
     this.cards = h('div', { class: 'cards' });
-    this.toolCards = h('div', { class: 'cards' });
+    this.toolCards = h('div', { class: 'cards hidden' });
+    // Due schede, come le linguette del riferimento: Personaggio / Attrezzi.
+    this.tabChar = h('button', { class: 'btn active', onclick: () => this.showTab('char') }, '🧑‍🌾 Personaggio');
+    this.tabTools = h('button', { class: 'btn', onclick: () => this.showTab('tools') }, '🛠 Attrezzi');
     this.el = h('div', { class: 'screen' },
       h('div', { class: 'panel' },
         h('button', { class: 'close-x', title: 'Chiudi (TAB)', onclick: onClose }, '×'),
-        h('h2', {}, '⭐ Abilità'),
+        h('h2', {}, 'Abilità'),
         this.wallet,
-        h('div', { class: 'section-title' }, '🧑‍🌾 Personaggio'),
+        h('div', { class: 'tabs' }, this.tabChar, this.tabTools),
         this.cards,
-        h('div', { class: 'section-title' }, '🛠 Attrezzi'),
         this.toolCards,
         h('div', { class: 'footer-hint' }, 'TAB o ESC per tornare a raccogliere · I costi crescono a ogni livello · Nuovi attrezzi al chiosco'),
       ),
     );
     this.render();
+  }
+
+  showTab(which) {
+    const tools = which === 'tools';
+    this.cards.classList.toggle('hidden', tools);
+    this.toolCards.classList.toggle('hidden', !tools);
+    this.tabChar.classList.toggle('active', !tools);
+    this.tabTools.classList.toggle('active', tools);
   }
 
   _shake(card) {
@@ -62,7 +72,7 @@ export class SkillMenu {
 
   render(flashId = null) {
     const s = this.session;
-    this.wallet.textContent = `💰 Saldo: ${fmtMoney(s.money)}`;
+    this.wallet.textContent = `💰 ${fmtMoney(s.money)}`;
     this.cards.replaceChildren(...Object.entries(UPGRADES).map(([id, u]) => this._card({
       id, icon: u.icon, title: u.name, level: s.upgrades.level(id), max: u.maxLevel, desc: u.desc,
       current: u.format(s.upgrades.value(id)), next: s.upgrades.isMax(id) ? '' : u.format(s.upgrades.nextValue(id)),
@@ -76,7 +86,7 @@ export class SkillMenu {
       const fmt = (v) => `velocità ×${v.toFixed(2).replace('.', ',')}`;
       return this._card({
         id: `tool:${t.id}`,
-        icon: tb.equipped === t.id ? '✋' : '🔧',
+        icon: { hands: '✋', gloves: '🧤', shears: '✂️', picker: '🦾', harvester: '🌀' }[t.id] || '🔧',
         title: t.name + (tb.equipped === t.id ? ' (in uso)' : ''),
         level: lvl, max: TOOL_MAX_LEVEL,
         desc: `Potenzia l'utensile fino a ×${t.maxSpeed.toFixed(2).replace('.', ',')} (resta più lento dell'utensile successivo).`,

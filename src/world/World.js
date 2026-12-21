@@ -4,9 +4,11 @@
  * Le parti legate alla partita (piante, cancelli) sono in moduli separati.
  */
 import * as THREE from 'three';
-import { createSkyDome, createClouds, SKY_HORIZON, SUN_DIR } from './Sky.js';
+import { createSkyDome, createClouds, updateSkyDome, SKY_HORIZON } from './Sky.js';
+import { DayCycle } from './DayCycle.js';
 import { bakeGround, createLandscape, createTrees, createRocks, GROUND_HALF } from './Terrain.js';
 import { Grass } from './Grass.js';
+import { Countryside } from './Countryside.js';
 import { Buildings, KIOSK_POS, SELL_POS, INTERACT_DISTANCE } from './Buildings.js';
 
 export { KIOSK_POS, SELL_POS, INTERACT_DISTANCE };
@@ -23,6 +25,7 @@ export class World {
     this.scene.add(this.clouds);
 
     this._buildLights();
+    this.cycle = new DayCycle();
 
     // Terreno di gioco (texture cotta per partita in setField()).
     this.groundMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 });
@@ -41,6 +44,7 @@ export class World {
     this.scene.add(trees.trunkMesh, trees.crownMesh);
     this.rocks = createRocks(46);
     this.scene.add(this.rocks);
+    this.countryside = new Countryside(this.scene);
 
     this.grass = new Grass(this.scene, 90000);
     this.buildings = new Buildings(this.scene);
@@ -107,19 +111,43 @@ export class World {
     this.fill.visible = p.fill;
     this.scene.environment = p.envMap ? this.envMap : null;
     this.scene.environmentIntensity = 0.55;
-    this.hemi.intensity = p.envMap ? 0.75 : 1.15;
+    this.setTime(this.cycle.t);
     this.trees.trunkMesh.count = this.trees.crownMesh.count = Math.floor(this.trees.total * p.trees);
     this.trees.crownMesh.castShadow = this.trees.trunkMesh.castShadow = p.shadows;
     this.clouds.count = Math.floor(this.clouds.userData.total * p.clouds);
     this.grass.setQuality(p);
     this.buildings.setQuality(p);
+    this.countryside.setQuality(p);
     if (this._field && this.groundSize !== p.groundTexture) this.setField(this._field, p.groundTexture);
   }
 
   /** Il sole segue il giocatore così la mappa d'ombra copre sempre l'area vicina. */
   followPlayer(pos) {
-    this.sun.position.set(pos.x + SUN_DIR.x * 120, SUN_DIR.y * 120, pos.z + SUN_DIR.z * 120);
+    const d = this.cycle.lightDir;
+    this.sun.position.set(pos.x + d.x * 120, d.y * 120, pos.z + d.z * 120);
     this.sun.target.position.set(pos.x, 0, pos.z);
+  }
+
+  /**
+   * Imposta l'ora del giorno (0..1) e aggiorna cielo, luci, nebbia, nuvole e lampioni.
+   */
+  setTime(t) {
+    const c = this.cycle.set(t);
+    updateSkyDome(this.sky, c);
+    this.scene.background.copy(c.horizon);
+    this.scene.fog.color.copy(c.horizon).lerp(c.zenith, 0.15);
+    this.sun.color.copy(c.light);
+    this.sun.intensity = c.lightI;
+    this.hemi.color.copy(c.hemiSky);
+    this.hemi.groundColor.copy(c.hemiGround);
+    const envOn = this.preset?.envMap;
+    this.hemi.intensity = c.hemiI * (envOn ? 0.75 : 1.15);
+    this.scene.environmentIntensity = 0.55 * (0.2 + 0.8 * c.daylight);
+    this.fill.intensity = 0.6 * (0.3 + 0.7 * c.daylight);
+    this.clouds.material.color.copy(c.cloud);
+    this.buildings.setNight(c.night);
+    this.countryside.setNight(c.night);
+    this.water.material.emissive?.setRGB(0, 0, 0);
   }
 
   update(dt, time, camera, playerPos) {
@@ -127,6 +155,7 @@ export class World {
     this.sky.position.copy(camera.position);
     this.grass.update(time, camera.position, playerPos);
     this.buildings.update(dt, time, playerPos || camera.position);
+    this.countryside.update(dt);
     if (this.water) this.water.material.color.setHSL(0.56, 0.72, 0.5 + Math.sin(time * 0.8) * 0.015);
   }
 }

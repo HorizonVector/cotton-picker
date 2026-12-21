@@ -6,17 +6,17 @@
  * così il bilanciamento è testabile con `npm test`.
  */
 
-/** Versione del formato di salvataggio. v2: niente ricrescita, cancelli a cotone raccolto. */
-export const SAVE_VERSION = 2;
+/** Versione del formato di salvataggio. v3: campo pieno (5 batuffoli a pianta), 0,25 $ a batuffolo. */
+export const SAVE_VERSION = 3;
 
-/** Ogni pezzo di cotone vale 1 $ al punto vendita (prima del bonus vendita). */
-export const COTTON_PRICE = 1;
+/** Ogni batuffolo di cotone vale 0,25 $ al punto vendita (prima del bonus vendita). */
+export const COTTON_PRICE = 0.25;
 
 /** Statistiche di base del personaggio (livello 0, a mani nude). */
 export const BASE_STATS = {
-  capacity: 20,          // pezzi di cotone trasportabili
-  harvestTime: 1.0,      // secondi per un ciclo di raccolta a mani nude
-  yieldPerCycle: 1,      // pezzi ottenuti per ciclo
+  capacity: 20,          // batuffoli trasportabili
+  harvestTime: 2.5,      // secondi per raccogliere un batuffolo a mani nude
+  yieldPerCycle: 1,      // batuffoli ottenuti per ciclo
   radius: 2.5,           // metri: distanza massima di interazione
   sellBonus: 0,          // +% sul prezzo di vendita
   moveSpeed: 4.5,        // m/s camminando
@@ -32,30 +32,30 @@ export const UPGRADES = {
   capacity: {
     name: 'Capienza zaino',
     icon: '🎒',
-    desc: 'Più pezzi di cotone nello zaino prima di dover vendere.',
-    maxLevel: 10,
-    baseCost: 15,
-    growth: 1.45,
-    value: (l) => BASE_STATS.capacity + l * 5,
-    format: (v) => `${v} pezzi`,
+    desc: 'Più batuffoli nello zaino prima di dover vendere.',
+    maxLevel: 15,
+    baseCost: 4,
+    growth: 1.42,
+    value: (l) => BASE_STATS.capacity + l * 10,
+    format: (v) => `${v} batuffoli`,
   },
   harvestSpeed: {
     name: 'Mani svelte',
     icon: '⚡',
     desc: 'Riduce un po\' il tempo di ogni ciclo di raccolta (vale con qualsiasi utensile).',
     maxLevel: 5,
-    baseCost: 30,
-    growth: 1.7,
+    baseCost: 8,
+    growth: 1.9,
     value: (l) => BASE_STATS.harvestTime * (1 - 0.04 * l),
-    format: (v) => `${v.toFixed(2)} s/ciclo base`,
+    format: (v) => `${v.toFixed(2)} s/batuffolo`,
   },
   yield: {
     name: 'Quantità per raccolta',
     icon: '☁️',
-    desc: 'Pezzi di cotone in più a ogni ciclo di raccolta.',
+    desc: 'Batuffoli in più a ogni ciclo di raccolta.',
     maxLevel: 2,
-    baseCost: 250,
-    growth: 3,
+    baseCost: 400,
+    growth: 6,
     value: (l) => BASE_STATS.yieldPerCycle + l,
     format: (v) => `${v} per ciclo`,
   },
@@ -64,18 +64,18 @@ export const UPGRADES = {
     icon: '📏',
     desc: 'Raccogli da un po\' più lontano.',
     maxLevel: 4,
-    baseCost: 40,
-    growth: 1.8,
+    baseCost: 15,
+    growth: 2.2,
     value: (l) => BASE_STATS.radius + l * 0.25,
     format: (v) => `${v.toFixed(2)} m`,
   },
   sellBonus: {
     name: 'Bonus valore vendita',
     icon: '💰',
-    desc: 'Ogni pezzo venduto vale un po\' di più.',
+    desc: 'Ogni batuffolo venduto vale un po\' di più.',
     maxLevel: 5,
-    baseCost: 60,
-    growth: 1.8,
+    baseCost: 30,
+    growth: 2.2,
     value: (l) => BASE_STATS.sellBonus + l * 0.05,
     format: (v) => `+${Math.round(v * 100)}%`,
   },
@@ -84,8 +84,8 @@ export const UPGRADES = {
     icon: '👟',
     desc: 'Cammini più veloce tra i campi.',
     maxLevel: 5,
-    baseCost: 35,
-    growth: 1.7,
+    baseCost: 10,
+    growth: 1.9,
     value: (l) => BASE_STATS.moveSpeed * (1 + l * 0.05),
     format: (v) => `${v.toFixed(1)} m/s`,
   },
@@ -94,7 +94,12 @@ export const UPGRADES = {
 /** Costo per passare dal livello `level` al successivo. */
 export function upgradeCost(id, level) {
   const u = UPGRADES[id];
-  return Math.round(u.baseCost * Math.pow(u.growth, level));
+  return roundPrice(u.baseCost * Math.pow(u.growth, level));
+}
+
+/** Prezzi "puliti": interi sopra i 10 $, multipli di 0,25 $ sotto. */
+export function roundPrice(v) {
+  return v >= 10 ? Math.round(v) : Math.max(0.25, Math.round(v * 4) / 4);
 }
 
 /**
@@ -103,22 +108,22 @@ export function upgradeCost(id, level) {
  * maxSpeed:  velocità al massimo potenziamento (Menu Abilità → Attrezzi).
  *            È sempre MINORE della velocità base dell'utensile successivo:
  *            potenziare non rende mai inutile il prossimo acquisto.
- * yieldBonus: pezzi extra per ciclo · radiusBonus: metri extra
+ * yieldBonus: batuffoli extra per ciclo · radiusBonus: metri extra
  * multi:     piante raccolte insieme in un ciclo
  * upgradeCost: costo del primo potenziamento (poi cresce di ×1,6 a livello).
  */
 export const TOOL_MAX_LEVEL = 5;
 export const TOOLS = [
-  { id: 'hands', name: 'Mani nude', price: 0, speed: 1.0, maxSpeed: 1.12, yieldBonus: 0, radiusBonus: 0, multi: 1,
-    upgradeCost: 10, desc: 'Si parte da qui. Lente e delicate.', color: 0xe0ac69 },
-  { id: 'gloves', name: 'Guanti da lavoro', price: 45, speed: 1.15, maxSpeed: 1.32, yieldBonus: 0, radiusBonus: 0, multi: 1,
-    upgradeCost: 25, desc: 'Presa sicura sui batuffoli.', color: 0xc8a165 },
-  { id: 'shears', name: 'Cesoie', price: 220, speed: 1.35, maxSpeed: 1.6, yieldBonus: 1, radiusBonus: 0.25, multi: 1,
-    upgradeCost: 80, desc: 'Taglio netto: +1 pezzo per ciclo.', color: 0xb0b8c0 },
-  { id: 'picker', name: 'Raccoglitore rapido', price: 900, speed: 1.65, maxSpeed: 1.95, yieldBonus: 1, radiusBonus: 0.5, multi: 2,
-    upgradeCost: 250, desc: 'Pinza a molla: raccoglie 2 piante insieme.', color: 0xe0462f },
-  { id: 'harvester', name: 'Aspiracotone a zaino', price: 3500, speed: 2.0, maxSpeed: 2.5, yieldBonus: 2, radiusBonus: 0.75, multi: 3,
-    upgradeCost: 700, desc: 'Il sogno di ogni raccoglitore: 3 piante per ciclo.', color: 0x2f7de0 },
+  { id: 'hands', name: 'Mani nude', price: 0, speed: 1.0, maxSpeed: 1.12, yieldBonus: 0, radiusBonus: 0, multi: 1, capacityBonus: 0,
+    upgradeCost: 3, desc: 'Si parte da qui. Lente e delicate.', color: 0xe0ac69 },
+  { id: 'gloves', name: 'Guanti da lavoro', price: 25, speed: 1.15, maxSpeed: 1.32, yieldBonus: 0, radiusBonus: 0, multi: 1, capacityBonus: 0,
+    upgradeCost: 8, desc: 'Presa sicura sui batuffoli.', color: 0xc8a165 },
+  { id: 'shears', name: 'Cesoie', price: 150, speed: 1.35, maxSpeed: 1.6, yieldBonus: 1, radiusBonus: 0.25, multi: 1, capacityBonus: 20,
+    upgradeCost: 40, desc: 'Taglio netto: +1 batuffolo per ciclo. Con sacca da 20.', color: 0xb0b8c0 },
+  { id: 'picker', name: 'Raccoglitore rapido', price: 1200, speed: 1.65, maxSpeed: 1.95, yieldBonus: 1, radiusBonus: 0.5, multi: 3, capacityBonus: 80,
+    upgradeCost: 250, desc: 'Pinza a molla: lavora 3 piante insieme. Sacca da 80.', color: 0xe0462f },
+  { id: 'harvester', name: 'Aspiracotone a zaino', price: 9000, speed: 2.0, maxSpeed: 2.5, yieldBonus: 2, radiusBonus: 1.0, multi: 6, capacityBonus: 250,
+    upgradeCost: 1500, desc: 'Il sogno di ogni raccoglitore: 6 piante per ciclo, serbatoio da 250.', color: 0x2f7de0 },
 ];
 
 export const TOOL_BY_ID = Object.fromEntries(TOOLS.map((t) => [t.id, t]));
@@ -129,14 +134,15 @@ export function toolSpeed(tool, level) {
 }
 
 export function toolUpgradeCost(tool, level) {
-  return Math.round(tool.upgradeCost * Math.pow(1.6, level));
+  return roundPrice(tool.upgradeCost * Math.pow(1.6, level));
 }
 
 /**
  * Aree del campo: anelli quadrati concentrici attorno all'hub centrale.
  * L'area i occupa la fascia tra `half` dell'area precedente (o HUB_HALF) e il proprio `half`.
- * plants: numero di piante (circa il triplo della prima versione);
+ * plants: numero di piante, che riempiono tutta la fascia in file fitte;
  * stock:  batuffoli per pianta (il cotone NON ricresce: pianta vuota = pianta sparita).
+ * `half` è dimensionato perché le file contengano `plants` piante (vedi FieldState).
  *
  * CRITERIO DI SBLOCCO (esplicito): il cotone raccolto si accumula. Il cancello
  * dell'area N+1 si apre quando il cotone raccolto in totale raggiunge `unlockAt`,
@@ -145,10 +151,10 @@ export function toolUpgradeCost(tool, level) {
  */
 export const HUB_HALF = 10;
 export const AREA_DEFS = [
-  { id: 1, name: 'Campo del Nonno', half: 26, plants: 210, stock: 3 },
-  { id: 2, name: 'Valle Bianca', half: 44, plants: 450, stock: 4 },
-  { id: 3, name: 'Piana del Sole', half: 64, plants: 780, stock: 5 },
-  { id: 4, name: 'Distesa Infinita', half: 88, plants: 1200, stock: 6 },
+  { id: 1, name: 'Campo del Nonno', half: 27, plants: 2000, stock: 5 },
+  { id: 2, name: 'Valle Bianca', half: 68, plants: 15000, stock: 5 },
+  { id: 3, name: 'Piana del Sole', half: 120, plants: 40000, stock: 5 },
+  { id: 4, name: 'Distesa Infinita', half: 176, plants: 70000, stock: 5 },
 ];
 export const UNLOCK_RATIO = 0.7;
 

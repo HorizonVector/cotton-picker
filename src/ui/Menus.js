@@ -7,18 +7,18 @@ export function createMainMenu({ onNew, onLoad, onSettings, onQuit, hasSaves }) 
   return h('div', { class: 'screen main-menu' },
     h('div', {},
       h('div', { class: 'logo' },
-        h('h1', {}, '☁️ Cotton Picker'),
+        h('h1', {}, h('span', { class: 'cloud' }, '☁️ '), 'Cotton Picker'),
         h('p', {}, 'Raccogli. Vendi. Migliora. Conquista il campo.'),
       ),
-      h('div', { class: 'menu-buttons' },
+      h('div', { class: 'panel menu-board' }, h('div', { class: 'menu-buttons' },
         h('button', { class: 'btn primary', onclick: onNew }, 'Nuova partita'),
         h('button', { class: 'btn', onclick: onLoad, disabled: !hasSaves }, 'Carica'),
         h('button', { class: 'btn', onclick: onSettings }, 'Impostazioni'),
         onQuit ? h('button', { class: 'btn danger', onclick: onQuit }, 'Esci dal gioco') : null,
-      ),
+      )),
       h('p', { class: 'hint', style: { color: '#f3e7cf' } }, `WASD muovi · Mouse guarda · E raccogli/interagisci · TAB abilità · ESC pausa${onQuit ? ' · F11 schermo intero' : ''}`),
     ),
-    h('div', { class: 'version' }, 'prototipo v0.2 · Three.js'),
+    h('div', { class: 'version' }, 'prototipo v0.3 · Three.js'),
   );
 }
 

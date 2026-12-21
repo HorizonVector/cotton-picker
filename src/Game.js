@@ -75,6 +75,8 @@ export class Game {
     this.isPreview = false;
     this.time = 0;
     this.menuAngle = 0;
+    this.menuTime = 0.3;
+    this.camShake = 0;
     this.pausedAt = 0;
 
     this.sm = new StateMachine(this.bus);
@@ -396,6 +398,7 @@ export class Game {
       }
       if (depleted.length) this.audio.vanish();
       this.audio.pick();
+      this.camShake = 1; // piccola scossa della visuale a ogni batuffolo
       this.ui.popup(`+${added} ☁️`);
       this.fences.refreshSigns(this.session);
     });
@@ -411,7 +414,7 @@ export class Game {
       this.hud.bumpMoney();
       this.world.buildings.celebrate();
       this.ui.popup(`+${fmtMoney(value)}`, 'money');
-      this.ui.toast(`Venduti ${units} pezzi di cotone per ${fmtMoney(value)}`);
+      this.ui.toast(`Venduti ${units} batuffoli per ${fmtMoney(value)}`);
     });
     b.on('upgradeBought', () => this.audio.buy());
     b.on('toolUpgraded', () => this.audio.buy());
@@ -474,6 +477,15 @@ export class Game {
         showFps: this.settings.showFps,
         lockLost: this.sm.is(GameState.Playing) && !this.input.locked,
       });
+    }
+    // Ciclo giorno/notte: in partita segue l'ora salvata; nel menu scorre lentamente.
+    if (inGame) this.world.setTime(this.session.dayTime);
+    else this.world.setTime((this.menuTime = (this.menuTime + dt / 600) % 1));
+    if (this.camShake > 0.01 && this.sm.is(GameState.Playing)) {
+      const k = this.camShake * this.camShake;
+      this.camera.rotation.x += Math.sin(this.time * 55) * 0.007 * k;
+      this.camera.rotation.z += Math.cos(this.time * 47) * 0.006 * k;
+      this.camShake *= Math.exp(-dt * 9);
     }
     this.world.update(dt, this.time, this.camera, inGame ? this.player.position : null);
     this.fieldView?.update(dt, this.time, this.camera);

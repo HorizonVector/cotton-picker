@@ -22,19 +22,19 @@ import { parseResolution } from '../logic/Settings.js';
 
 export const QUALITY_PRESETS = {
   low: {
-    shadows: false, shadowMap: 1024, shadowRadius: 1, shadowExtent: 30, scale: 0.75, fogDensity: 0.0032,
+    shadows: false, shadowMap: 1024, shadowRadius: 1, shadowExtent: 30, scale: 0.75, fogDensity: 0.0024,
     grassBlades: 16000, grassTile: 24, trees: 0.35, clouds: 0.4, envMap: false, fill: false,
-    plantDetail: 'low', plantLod: 0, plantShadows: false, groundTexture: 1024, pointLights: false, post: 'none',
+    plantDetail: 'low', plantLod: 0, plantMid: 26, plantFar: 85, plantShadows: false, groundTexture: 2048, pointLights: false, post: 'none',
   },
   medium: {
-    shadows: true, shadowMap: 2048, shadowRadius: 2, shadowExtent: 38, scale: 1.0, fogDensity: 0.0022,
+    shadows: true, shadowMap: 2048, shadowRadius: 2, shadowExtent: 38, scale: 1.0, fogDensity: 0.0017,
     grassBlades: 45000, grassTile: 34, trees: 0.7, clouds: 0.75, envMap: true, fill: true,
-    plantDetail: 'high', plantLod: 24, plantShadows: false, groundTexture: 2048, pointLights: false, post: 'grade',
+    plantDetail: 'high', plantLod: 12, plantMid: 40, plantFar: 130, plantShadows: false, groundTexture: 4096, pointLights: true, post: 'grade',
   },
   high: {
-    shadows: true, shadowMap: 4096, shadowRadius: 3, shadowExtent: 48, scale: 2.0, fogDensity: 0.0017,
+    shadows: true, shadowMap: 4096, shadowRadius: 3, shadowExtent: 48, scale: 2.0, fogDensity: 0.0013,
     grassBlades: 90000, grassTile: 42, trees: 1, clouds: 1, envMap: true, fill: true,
-    plantDetail: 'high', plantLod: 42, plantShadows: true, groundTexture: 2048, pointLights: true, post: 'full',
+    plantDetail: 'high', plantLod: 20, plantMid: 56, plantFar: 190, plantShadows: true, groundTexture: 4096, pointLights: true, post: 'full',
   },
 };
 

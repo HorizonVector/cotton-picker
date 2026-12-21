@@ -7,13 +7,13 @@
  *    alberi stilizzati e massi.
  */
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { AREAS, HUB_HALF } from '../config/balance.js';
 import { mulberry32 } from '../logic/random.js';
 import { makeNoise, ROW_SPACING, PLANT_SPACING } from '../logic/FieldState.js';
 
-export const GROUND_HALF = 100;
-export const LAKE = { x: -175, z: 95, r: 38, level: -0.6 };
+export const GROUND_HALF = 200;
+export const LAKE = { x: -330, z: 210, r: 48, level: -0.6 };
 
 // --------------------------------------------------------------------------
 // Altezza del paesaggio esterno
@@ -29,11 +29,11 @@ const smooth = (a, b, x) => {
 export function terrainHeight(x, z) {
   const d = Math.max(Math.abs(x), Math.abs(z)) - GROUND_HALF;
   if (d <= 0) return -0.06;
-  const hills = smooth(0, 60, d) * (n1(x * 0.6, z * 0.6) * 22 + n2(x * 2, z * 2) * 3 + 1);
+  const hills = smooth(0, 70, d) * (n1(x * 0.45, z * 0.45) * 16 + n2(x * 2, z * 2) * 2.5 + 1) + smooth(250, 520, d) * n1(x * 0.2 + 50, z * 0.2) * 30;
   const r = Math.hypot(x, z);
   // Montagne lontane: crinali ampi e morbidi (rumore a bassa frequenza) + dettaglio roccioso.
   const ridge = 1 - Math.abs(n2(x * 0.11, z * 0.11) * 2 - 1);
-  const mountains = smooth(330, 650, r) * (ridge * ridge * 150 + n1(x * 0.35, z * 0.35) * 45 + n2(x * 1.2, z * 1.2) * 8);
+  const mountains = smooth(560, 950, r) * (ridge * ridge * 150 + n1(x * 0.35, z * 0.35) * 45 + n2(x * 1.2, z * 1.2) * 8);
   let h = -0.06 + hills + mountains;
   // Conca del lago.
   const dl = Math.hypot(x - LAKE.x, z - LAKE.z);
@@ -58,9 +58,9 @@ export function bakeGround(field, size = 1024) {
   color.width = color.height = S;
   const g = color.getContext('2d');
   const mask = document.createElement('canvas');
-  mask.width = mask.height = 512;
+  mask.width = mask.height = 1024;
   const mg = mask.getContext('2d');
-  const mk = 512 / (GROUND_HALF * 2);
+  const mk = 1024 / (GROUND_HALF * 2);
   const mPx = (v) => (v + GROUND_HALF) * mk;
 
   // 1) Prato brillante con variazioni.
@@ -77,7 +77,7 @@ export function bakeGround(field, size = 1024) {
   }
   g.globalAlpha = 1;
   mg.fillStyle = '#fff';
-  mg.fillRect(0, 0, 512, 512);
+  mg.fillRect(0, 0, 1024, 1024);
 
   // 2) Viottoli di terra battuta lungo gli assi (verso i cancelli).
   const pathW = 5.2;
@@ -148,14 +148,64 @@ export function bakeGround(field, size = 1024) {
 }
 
 // --------------------------------------------------------------------------
+// Campagna attorno al campo: appezzamenti coltivati a "patchwork"
+// --------------------------------------------------------------------------
+const PATCH = 46;
+const PATCH_ROT = 0.32;
+const PATCH_COLORS = [
+  new THREE.Color(0xe3c35c), // grano maturo
+  new THREE.Color(0x86c24e), // erba medica
+  new THREE.Color(0x8c5b36), // terra arata
+  new THREE.Color(0x5fae3e), // prato
+  new THREE.Color(0xd8a040), // girasoli/stoppie
+  new THREE.Color(0x6f9e3a), // mais giovane
+  new THREE.Color(0xa77a4c), // terra seminata
+  new THREE.Color(0xb7cf5a), // orzo verde
+];
+
+/** Coordinate dell'appezzamento: { id, u, v } con u,v in [0,1) dentro la cella. */
+export function patchAt(x, z) {
+  const c = Math.cos(PATCH_ROT), s = Math.sin(PATCH_ROT);
+  const px = (x * c - z * s) / PATCH, pz = (x * s + z * c) / (PATCH * 0.7);
+  const ix = Math.floor(px), iz = Math.floor(pz);
+  let h = Math.imul(ix, 73856093) ^ Math.imul(iz, 19349663);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return { id: (h >>> 0) % PATCH_COLORS.length, u: px - ix, v: pz - iz, rnd: ((h >>> 8) & 255) / 255 };
+}
+
+/** Peso della campagna coltivata in (x, z): fuori dal campo, prima delle montagne. */
+export function farmlandWeight(x, z, y) {
+  const r = Math.hypot(x, z);
+  const edge = Math.max(Math.abs(x), Math.abs(z));
+  return smooth(GROUND_HALF + 6, GROUND_HALF + 30, edge) * (1 - smooth(520, 640, r)) * (1 - smooth(26, 40, y));
+}
+
+/** Nebbia più leggera per il paesaggio lontano: le montagne restano leggibili. */
+export function softFog(material, k = 0.5) {
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <fog_fragment>', `
+      #ifdef USE_FOG
+        #ifdef FOG_EXP2
+          float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth * ${k.toFixed(3)} );
+        #else
+          float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
+        #endif
+        gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );
+      #endif`);
+  };
+  material.customProgramCacheKey = () => `softfog${k}`;
+  return material;
+}
+
+// --------------------------------------------------------------------------
 // Paesaggio esterno
 // --------------------------------------------------------------------------
 export function createLandscape() {
   const group = new THREE.Group();
 
   // Griglia polare: anelli fitti vicino al campo, larghi verso le montagne.
-  const radial = 110, angular = 240;
-  const rMin = 95, rMax = 1300;
+  const radial = 150, angular = 360;
+  const rMin = 195, rMax = 1350;
   const verts = [];
   const colors = [];
   const idx = [];
@@ -190,11 +240,19 @@ export function createLandscape() {
     c.copy(grassA).lerp(grassB, n1(x * 3, z * 3));
     const rockiness = smooth(0.3, 0.5, slope) + smooth(110, 170, y) * 0.7;
     if (rockiness > 0) c.lerp(rock.clone().lerp(rockDark, n2(x * 6, z * 6)), Math.min(1, rockiness));
+    // Campagna coltivata: appezzamenti colorati con bordi d'erba (siepi).
+    const fw = farmlandWeight(x, z, y) * (1 - Math.min(1, rockiness * 2));
+    if (fw > 0) {
+      const p = patchAt(x, z);
+      const border = Math.min(p.u, 1 - p.u, p.v, 1 - p.v);
+      const pc = PATCH_COLORS[p.id].clone().multiplyScalar(0.92 + p.rnd * 0.16);
+      c.lerp(pc, fw * smooth(0.02, 0.07, border));
+    }
     if (y < LAKE.level + 0.7 && Math.hypot(x - LAKE.x, z - LAKE.z) < LAKE.r * 1.3) c.copy(sand);
     colors.push(c.r, c.g, c.b);
   }
   geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  const land = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.97 }));
+  const land = new THREE.Mesh(geo, softFog(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.97 }), 0.45));
   land.receiveShadow = true;
   group.add(land);
 
@@ -211,21 +269,22 @@ export function createLandscape() {
 /** Albero stilizzato a chioma tondeggiante (stile cartoon brillante). */
 function treeGeometries(seed) {
   const rng = mulberry32(seed);
-  const trunk = new THREE.CylinderGeometry(0.22, 0.38, 3.2, 7);
+  const trunk = new THREE.CylinderGeometry(0.22, 0.38, 3.2, 10);
   trunk.translate(0, 1.6, 0);
   const blobs = [];
-  const n = 5;
+  const n = 4;
   for (let i = 0; i < n; i++) {
     const r = 1.4 + rng() * 0.9;
-    const g = new THREE.IcosahedronGeometry(r, 1);
+    const g = new THREE.IcosahedronGeometry(r, 2);
     const a = (i / n) * Math.PI * 2;
     g.translate(Math.cos(a) * 1.1, 3.6 + rng() * 1.2, Math.sin(a) * 1.1);
     blobs.push(g);
   }
-  const top = new THREE.IcosahedronGeometry(1.8, 1);
+  const top = new THREE.IcosahedronGeometry(1.8, 2);
   top.translate(0, 5.0, 0);
   blobs.push(top);
-  const crown = mergeGeometries(blobs.map((g) => { g.deleteAttribute('uv'); return g; }));
+  // Chioma liscia: vertici uniti → normali morbide (niente sfaccettature).
+  const crown = mergeGeometries(blobs.map((g) => { g.deleteAttribute('uv'); g.deleteAttribute('normal'); return mergeVertices(g); }));
   // Sfumatura verticale: più scuro sotto, più chiaro in cima (finto ambient occlusion).
   const pos = crown.attributes.position;
   const col = [];
@@ -240,19 +299,44 @@ function treeGeometries(seed) {
   return { trunk, crown };
 }
 
-export function createTrees(maxCount = 360, seed = 5) {
+/**
+ * Alberi: sparsi attorno al campo e in filari (siepi) lungo i bordi degli appezzamenti.
+ */
+export function createTrees(maxCount = 360, seed = 5, hedgeCount = 320) {
   const rng = mulberry32(seed);
+  const hedge = [];
+  for (let guard = 0; hedge.length < hedgeCount && guard < hedgeCount * 60; guard++) {
+    const ang = rng() * Math.PI * 2;
+    const dist = GROUND_HALF + 20 + Math.sqrt(rng()) * 320;
+    const x = Math.cos(ang) * dist, z = Math.sin(ang) * dist;
+    const y = terrainHeight(x, z);
+    const p = patchAt(x, z);
+    const border = Math.min(p.u, 1 - p.u, p.v, 1 - p.v);
+    if (border > 0.025 || farmlandWeight(x, z, y) < 0.6) continue;
+    if (Math.hypot(x - LAKE.x, z - LAKE.z) < LAKE.r * 1.4) continue;
+    hedge.push([x, y, z]);
+  }
+  maxCount += hedge.length;
   const { trunk, crown } = treeGeometries(seed);
-  const trunkMesh = new THREE.InstancedMesh(trunk, new THREE.MeshStandardMaterial({ color: 0x6b4a2e, roughness: 0.9 }), maxCount);
-  const crownMesh = new THREE.InstancedMesh(crown, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), maxCount);
+  const trunkMesh = new THREE.InstancedMesh(trunk, softFog(new THREE.MeshStandardMaterial({ color: 0x6b4a2e, roughness: 0.9 }), 0.6), maxCount);
+  const crownMesh = new THREE.InstancedMesh(crown, softFog(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), 0.6), maxCount);
   const m = new THREE.Matrix4();
   const tint = new THREE.Color();
   let placed = 0, guard = 0;
+  // Prima i filari: alberi un po' più piccoli e più scuri.
+  for (const [x, y, z] of hedge) {
+    const s = 0.55 + rng() * 0.45;
+    m.compose(new THREE.Vector3(x, y - 0.2, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rng() * 6.28), new THREE.Vector3(s, s * (0.85 + rng() * 0.3), s));
+    trunkMesh.setMatrixAt(placed, m);
+    crownMesh.setMatrixAt(placed, m);
+    crownMesh.setColorAt(placed, tint.setHSL(0.26 + rng() * 0.06, 0.5, 0.45 + rng() * 0.15));
+    placed++;
+  }
   while (placed < maxCount && guard++ < maxCount * 20) {
     // Più fitti vicino al campo (sfondo ricco), radi verso le montagne.
-    const near = placed < maxCount * 0.35;
+    const near = placed - hedge.length < (maxCount - hedge.length) * 0.35;
     const ang = rng() * Math.PI * 2;
-    const dist = near ? 96 + rng() * 40 : 120 + Math.pow(rng(), 1.5) * 220;
+    const dist = near ? 204 + rng() * 60 : 230 + Math.pow(rng(), 1.5) * 380;
     const x = Math.cos(ang) * dist * (near ? 1.05 : 1), z = Math.sin(ang) * dist;
     if (Math.max(Math.abs(x), Math.abs(z)) < GROUND_HALF - 4) continue;
     if (Math.hypot(x - LAKE.x, z - LAKE.z) < LAKE.r * 1.35) continue;
@@ -276,12 +360,12 @@ export function createTrees(maxCount = 360, seed = 5) {
 export function createRocks(count = 40, seed = 9) {
   const rng = mulberry32(seed);
   const group = new THREE.Group();
-  const rockMat = new THREE.MeshStandardMaterial({ color: 0xa39e96, roughness: 0.95, flatShading: true });
-  const capMat = new THREE.MeshStandardMaterial({ color: 0x6cbf45, roughness: 0.9, flatShading: true });
+  const rockMat = softFog(new THREE.MeshStandardMaterial({ color: 0xa39e96, roughness: 0.95, flatShading: true }), 0.6);
+  const capMat = softFog(new THREE.MeshStandardMaterial({ color: 0x6cbf45, roughness: 0.9, flatShading: true }), 0.6);
   for (let i = 0; i < count; i++) {
     const ang = rng() * Math.PI * 2;
     const big = i < count * 0.3;
-    const dist = big ? 170 + rng() * 120 : 104 + rng() * 80;
+    const dist = big ? 330 + rng() * 200 : 206 + rng() * 120;
     const x = Math.cos(ang) * dist, z = Math.sin(ang) * dist;
     if (Math.hypot(x - LAKE.x, z - LAKE.z) < LAKE.r * 1.4) continue;
     const y = terrainHeight(x, z);

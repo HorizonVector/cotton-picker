@@ -8,6 +8,7 @@
  * Cambiare bersaglio o rilasciare il tasto azzera il progresso.
  */
 import * as THREE from 'three';
+import { fmtMoney } from '../ui/dom.js';
 import { KIOSK_POS, SELL_POS, INTERACT_DISTANCE } from './Buildings.js';
 
 const tmpDir = new THREE.Vector3();
@@ -36,27 +37,22 @@ export class Interaction {
     this.camera.getWorldDirection(tmpDir);
     let best = null;
     let bestScore = Infinity;
-    s.field.areas.forEach((area, a) => {
-      if (!s.isAreaUnlocked(a)) return;
-      for (let i = 0; i < area.count; i++) {
-        if (area.stock[i] === 0) continue;
-        const px = area.positions[i * 2], pz = area.positions[i * 2 + 1];
-        const dh = Math.hypot(px - cam.x, pz - cam.z);
-        if (dh > radius) continue;
-        this.fieldView.plantCenter(a, i, tmpC);
-        tmpTo.copy(tmpC).sub(cam);
-        const along = tmpTo.dot(tmpDir);
-        if (along <= 0) continue; // dietro al giocatore
-        const perp = Math.sqrt(Math.max(0, tmpTo.lengthSq() - along * along));
-        // Tolleranza crescente con la distanza: mirare è facile anche da lontano.
-        if (perp > 0.45 + along * 0.08) continue;
-        const score = perp + along * 0.05;
-        if (score < bestScore) {
-          bestScore = score;
-          best = [a, i];
-        }
+    const unlocked = (a) => s.isAreaUnlocked(a);
+    // Solo le piante nel raggio (griglia spaziale): veloce anche con 127.000 piante.
+    s.field.forEachNear(cam.x, cam.z, radius, (a, i) => {
+      this.fieldView.plantCenter(a, i, tmpC);
+      tmpTo.copy(tmpC).sub(cam);
+      const along = tmpTo.dot(tmpDir);
+      if (along <= 0) return; // dietro al giocatore
+      const perp = Math.sqrt(Math.max(0, tmpTo.lengthSq() - along * along));
+      // Tolleranza crescente con la distanza: mirare è facile anche da lontano.
+      if (perp > 0.4 + along * 0.07) return;
+      const score = perp + along * 0.05;
+      if (score < bestScore) {
+        bestScore = score;
+        best = [a, i];
       }
-    });
+    }, unlocked);
     if (!best) return [];
     // Utensili multi-pianta: aggiunge le piante pronte più vicine alla principale.
     const targets = [best];
@@ -65,15 +61,10 @@ export class Interaction {
       const [ba, bi] = best;
       const bx = s.field.areas[ba].positions[bi * 2], bz = s.field.areas[ba].positions[bi * 2 + 1];
       const extra = [];
-      s.field.areas.forEach((area, a) => {
-        if (!s.isAreaUnlocked(a)) return;
-        for (let i = 0; i < area.count; i++) {
-          if (area.stock[i] === 0 || (a === ba && i === bi)) continue;
-          const px = area.positions[i * 2], pz = area.positions[i * 2 + 1];
-          if (Math.hypot(px - cam.x, pz - cam.z) > radius) continue;
-          extra.push({ a, i, d: Math.hypot(px - bx, pz - bz) });
-        }
-      });
+      s.field.forEachNear(cam.x, cam.z, radius, (a, i, px, pz) => {
+        if (a === ba && i === bi) return;
+        extra.push({ a, i, d: Math.hypot(px - bx, pz - bz) });
+      }, unlocked);
       extra.sort((x, y) => x.d - y.d);
       for (const e of extra.slice(0, multi - 1)) targets.push([e.a, e.i]);
     }
@@ -94,7 +85,7 @@ export class Interaction {
     if (dSell < INTERACT_DISTANCE) {
       const n = s.backpack.total;
       this.prompt = n
-        ? { kind: 'sell', text: `[E] Vendi ${n} pezzi per $${s.backpack.value(s.stats.sellBonus)}` }
+        ? { kind: 'sell', text: `[E] Vendi ${n} batuffoli per ${fmtMoney(s.backpack.value(s.stats.sellBonus))}` }
         : { kind: 'sell', text: 'Punto vendita · lo zaino è vuoto' };
     } else if (dKiosk < INTERACT_DISTANCE) {
       this.prompt = { kind: 'kiosk', text: '[E] Apri il chiosco attrezzi' };
@@ -140,7 +131,7 @@ export class Interaction {
     } else {
       this.progress = 0;
     }
-    this.fieldView.setTargets(this.targets, this.progress);
+    this.fieldView.setTargets(this.targets, this.progress, this.harvesting);
     return result;
   }
 

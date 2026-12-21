@@ -19,6 +19,7 @@ import { Backpack } from './Backpack.js';
 import { Upgrades, Toolbox, computeStats } from './Progression.js';
 import { FieldState } from './FieldState.js';
 import { randomSeed } from './random.js';
+import { advanceTime, START_TIME } from './DayTime.js';
 
 export const SPAWN = Object.freeze({ x: 0, y: 0, z: 7, yaw: 0, pitch: -0.05 });
 
@@ -28,6 +29,8 @@ export class GameSession {
     this.money = Math.max(0, Number(data.money) || START_MONEY);
     this.totalEarned = Math.max(0, Number(data.totalEarned) || 0);
     this.playTime = Math.max(0, Number(data.playTime) || 0);
+    /** Ora del giorno 0..1 (0 = mezzanotte, 0,5 = mezzogiorno). */
+    this.dayTime = Number.isFinite(data.dayTime) ? ((data.dayTime % 1) + 1) % 1 : START_TIME;
     this.upgrades = new Upgrades(data.upgrades);
     this.toolbox = new Toolbox(data.tools?.owned, data.tools?.equipped, data.tools?.levels);
     this.backpack = new Backpack(data.backpack);
@@ -108,6 +111,7 @@ export class GameSession {
 
   update(dt) {
     this.playTime += dt;
+    this.dayTime = advanceTime(this.dayTime, dt);
   }
 
   /**
@@ -164,7 +168,7 @@ export class GameSession {
   sell() {
     if (this.backpack.total === 0) return { units: 0, value: 0 };
     const res = this.backpack.empty(this.stats.sellBonus);
-    this.money += res.value;
+    this.money = Math.round((this.money + res.value) * 100) / 100;
     this.totalEarned += res.value;
     this._markDirty();
     this._emit('sold', res);
@@ -174,7 +178,7 @@ export class GameSession {
 
   _pay(cost) {
     if (this.money < cost) return false;
-    this.money -= cost;
+    this.money = Math.round((this.money - cost) * 100) / 100;
     this._emit('moneyChanged', { money: this.money });
     return true;
   }
@@ -243,6 +247,7 @@ export class GameSession {
       money: this.money,
       totalEarned: this.totalEarned,
       playTime: Math.round(this.playTime),
+      dayTime: Math.round(this.dayTime * 10000) / 10000,
       upgrades: this.upgrades.serialize(),
       tools: this.toolbox.serialize(),
       backpack: this.backpack.serialize(),

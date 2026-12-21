@@ -19,7 +19,9 @@ export function h(tag, attrs = {}, ...children) {
   return el;
 }
 
-export const fmtMoney = (n) => `$${Math.floor(n).toLocaleString('it-IT')}`;
+/** Soldi con i centesimi: $1.234,50 (i batuffoli valgono 0,25 $). */
+export const fmtMoney = (n) =>
+  `$${(Math.floor(n * 100 + 1e-6) / 100).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export function fmtTime(seconds) {
   const s = Math.floor(seconds);

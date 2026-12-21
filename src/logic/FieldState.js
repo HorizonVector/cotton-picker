@@ -5,18 +5,22 @@
  * quando una pianta arriva a 0 è "esaurita" e sparisce dal campo.
  *
  * Disposizione: come in un vero campo, le piante stanno in FILE fitte
- * (ROW_SPACING tra le file, PLANT_SPACING sulla fila). Le file non coprono
- * tutta l'area: un rumore a bassa frequenza decide dove stanno gli
- * appezzamenti coltivati, lasciando prato e passaggi tra un appezzamento e l'altro.
+ * (ROW_SPACING tra le file, PLANT_SPACING sulla fila) che riempiono tutta
+ * l'area, lasciando liberi solo i viottoli verso i cancelli. Le dimensioni
+ * delle aree (balance.js) sono calcolate perché ci stiano `plants` piante;
+ * le poche celle in eccesso (quelle col rumore più basso) restano radure.
+ * Una griglia spaziale (GRID_CELL) rende veloce trovare le piante vicine
+ * anche con oltre 100.000 piante.
  * Tutto è deterministico dal seme: il salvataggio memorizza solo seme + stock.
  */
 import { AREAS, HUB_HALF } from '../config/balance.js';
 import { mulberry32 } from './random.js';
 
-export const ROW_SPACING = 1.3;    // distanza tra le file (asse z): ci si cammina in mezzo
-export const PLANT_SPACING = 0.75; // distanza tra piante sulla stessa fila (asse x)
-const PATH_HALF = 3.0;             // metà larghezza dei viottoli lungo gli assi
-const EDGE_MARGIN = 2.2;           // distanza minima da recinzioni e bordo hub
+export const ROW_SPACING = 1.2;    // distanza tra le file (asse z): ci si cammina in mezzo
+export const PLANT_SPACING = 0.7;  // distanza tra piante sulla stessa fila (asse x)
+export const PATH_HALF = 2.5;      // metà larghezza dei viottoli lungo gli assi
+const EDGE_MARGIN = 1.8;           // distanza minima da recinzioni e bordo hub
+export const GRID_CELL = 4;        // lato (m) delle celle della griglia spaziale
 
 /** Rumore "value noise" 2D liscio, deterministico dal seme. */
 export function makeNoise(seed) {
@@ -47,15 +51,15 @@ export function generatePlantPositions(areaIndex, seed) {
     // Ogni fila ha un piccolo sfasamento, come una semina reale.
     const rowShift = rng() * PLANT_SPACING;
     for (let x = -area.half + EDGE_MARGIN + rowShift; x <= area.half - EDGE_MARGIN; x += PLANT_SPACING) {
-      const jx = x + (rng() - 0.5) * 0.18;
-      const jz = z + (rng() - 0.5) * 0.12;
+      const jx = x + (rng() - 0.5) * 0.16;
+      const jz = z + (rng() - 0.5) * 0.1;
       const m = Math.max(Math.abs(jx), Math.abs(jz));
       if (m < inner + EDGE_MARGIN || m > area.half - EDGE_MARGIN) continue;
       if (Math.abs(jx) < PATH_HALF || Math.abs(jz) < PATH_HALF) continue; // viottoli verso i cancelli
-      cand.push({ x: jx, z: jz, p: noise(jx, jz) + rng() * 0.02 });
+      cand.push({ x: jx, z: jz, p: noise(jx, jz) + rng() * 0.05 });
     }
   }
-  // Le celle con rumore più alto diventano coltivate: appezzamenti compatti.
+  // Se ci sono più celle che piante, le celle col rumore più basso restano radure.
   cand.sort((a, b) => b.p - a.p);
   const chosen = cand.slice(0, Math.min(area.plants, cand.length));
   // Ordine per fila (z, poi x): comodo per il debug e stabile.
@@ -82,8 +86,37 @@ export class FieldState {
     this.areas = AREAS.map((def, i) => {
       const positions = generatePlantPositions(i, this.seed);
       const n = positions.length / 2;
-      return { def, positions, count: n, stock: new Uint8Array(n).fill(def.stock), collected: 0 };
+      return { def, positions, count: n, stock: new Uint8Array(n).fill(def.stock), collected: 0, grid: buildGrid(positions, def.half) };
     });
+  }
+
+  /**
+   * Chiama fn(a, i, x, z) per ogni pianta NON esaurita entro `r` metri da (x, z)
+   * nelle aree per cui `areaFilter(a)` è vero. Usa la griglia: costo ~costante.
+   */
+  forEachNear(x, z, r, fn, areaFilter = null) {
+    const r2 = r * r;
+    for (let a = 0; a < this.areas.length; a++) {
+      if (areaFilter && !areaFilter(a)) continue;
+      const area = this.areas[a];
+      const g = area.grid;
+      const c0 = Math.max(0, Math.floor((x - r + g.half) / GRID_CELL));
+      const c1 = Math.min(g.n - 1, Math.floor((x + r + g.half) / GRID_CELL));
+      const r0 = Math.max(0, Math.floor((z - r + g.half) / GRID_CELL));
+      const r1 = Math.min(g.n - 1, Math.floor((z + r + g.half) / GRID_CELL));
+      for (let row = r0; row <= r1; row++) {
+        for (let col = c0; col <= c1; col++) {
+          const cell = row * g.n + col;
+          for (let k = g.start[cell]; k < g.start[cell + 1]; k++) {
+            const i = g.items[k];
+            if (area.stock[i] === 0) continue;
+            const px = area.positions[i * 2], pz = area.positions[i * 2 + 1];
+            const dx = px - x, dz = pz - z;
+            if (dx * dx + dz * dz <= r2) fn(a, i, px, pz);
+          }
+        }
+      }
+    }
   }
 
   /** Cotone raccolto in totale (tutte le aree). */
@@ -116,8 +149,9 @@ export class FieldState {
     return area.count ? area.collected / (area.count * area.def.stock) : 0;
   }
 
+  /** Lo stock è salvato come stringa di cifre (una per pianta): compatto anche con 127.000 piante. */
   serialize() {
-    return { seed: this.seed, areas: this.areas.map((area) => ({ stock: Array.from(area.stock) })) };
+    return { seed: this.seed, areas: this.areas.map((area) => ({ stock: String.fromCharCode(...chunked(area.stock)) })) };
   }
 
   /**
@@ -129,13 +163,41 @@ export class FieldState {
     (data?.areas || []).forEach((saved, a) => {
       const area = field.areas[a];
       if (!area || !saved || saved.stock?.length !== area.count) return;
+      const str = typeof saved.stock === 'string';
       let collected = 0;
       for (let i = 0; i < area.count; i++) {
-        area.stock[i] = Math.max(0, Math.min(area.def.stock, saved.stock[i] | 0));
+        const v = str ? saved.stock.charCodeAt(i) - 48 : saved.stock[i] | 0;
+        area.stock[i] = Math.max(0, Math.min(area.def.stock, v));
         collected += area.def.stock - area.stock[i];
       }
       area.collected = collected;
     });
     return field;
   }
+}
+
+/** Codici carattere '0'..'9' per lo stock (evita di passare 70.000 argomenti in una volta). */
+function chunked(stock) {
+  const out = new Array(stock.length);
+  for (let i = 0; i < stock.length; i++) out[i] = 48 + stock[i];
+  return out;
+}
+
+/** Griglia spaziale a celle di GRID_CELL m: start[cella]..start[cella+1] indicizza items. */
+function buildGrid(positions, half) {
+  const n = Math.ceil((half * 2) / GRID_CELL) + 1;
+  const count = positions.length / 2;
+  const cellOf = new Int32Array(count);
+  const start = new Int32Array(n * n + 1);
+  for (let i = 0; i < count; i++) {
+    const col = Math.min(n - 1, Math.max(0, Math.floor((positions[i * 2] + half) / GRID_CELL)));
+    const row = Math.min(n - 1, Math.max(0, Math.floor((positions[i * 2 + 1] + half) / GRID_CELL)));
+    cellOf[i] = row * n + col;
+    start[cellOf[i] + 1]++;
+  }
+  for (let c = 0; c < n * n; c++) start[c + 1] += start[c];
+  const fill = start.slice(0, n * n);
+  const items = new Int32Array(count);
+  for (let i = 0; i < count; i++) items[fill[cellOf[i]]++] = i;
+  return { n, half, start, items };
 }

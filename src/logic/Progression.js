@@ -85,7 +85,7 @@ export class Toolbox {
 export function computeStats(upgrades, toolbox) {
   const tool = toolbox.tool;
   return {
-    capacity: upgrades.value('capacity'),
+    capacity: upgrades.value('capacity') + (tool.capacityBonus || 0),
     harvestTime: upgrades.value('harvestSpeed') / toolbox.speed(tool.id),
     yieldPerCycle: upgrades.value('yield') + tool.yieldBonus,
     radius: upgrades.value('radius') + tool.radiusBonus,
