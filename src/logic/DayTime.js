@@ -4,7 +4,12 @@
  */
 export const DAY_LENGTH = 20 * 60;   // secondi reali per 24 ore di gioco (di giorno)
 export const NIGHT_SPEED = 2.5;      // la notte passa 2,5 volte più in fretta
-export const START_TIME = 0.29;      // nuova partita: ~7:00 del mattino
+export const START_TIME = 0.29;      // (ciclo completo) nuova partita: ~7:00 del mattino
+/**
+ * Dalla v0.5 il gioco resta SEMPRE al tramonto (richiesta di Robi: ambiente caldo
+ * e accogliente). Il sole è basso, rosso, appena sopra le montagne.
+ */
+export const SUNSET_TIME = 0.714;
 
 /** Avanza l'ora del giorno di `dt` secondi reali (la notte scorre più veloce). */
 export function advanceTime(t, dt) {

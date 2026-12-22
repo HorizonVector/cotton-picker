@@ -246,9 +246,10 @@ export function buildBoll(detail = 'high', seed = 7) {
   if (!hi) return buildBollMid(rng);
   for (let k = 0; k < locks; k++) {
     const a = (k / locks) * Math.PI * 2 + (rng() - 0.5) * 0.25;
-    const g = new THREE.SphereGeometry(1, 7, 5);
+    const g = new THREE.SphereGeometry(1, 8, 6);
     const pos = g.attributes.position;
     const v = new THREE.Vector3();
+    const ph = rng() * 6.28;
     for (let i = 0; i < pos.count; i++) {
       v.fromBufferAttribute(pos, i);
       // Spicchio allungato verso l'esterno, gonfio in alto, stretto alla base.
@@ -257,7 +258,8 @@ export function buildBoll(detail = 'high', seed = 7) {
       v.z *= 0.03;
       v.y *= 0.038;
       // Superficie soffice: ondulazione morbida a bassa frequenza (niente spigoli).
-      if (hi) v.multiplyScalar(1 + Math.sin(v.x * 140 + k) * Math.cos(v.y * 120) * 0.05);
+      // Superficie soffice e irregolare: bitorzoli di fibre (due frequenze).
+      if (hi) v.multiplyScalar(1 + Math.sin(v.x * 140 + k + ph) * Math.cos(v.y * 120) * 0.07 + Math.sin(v.z * 260 + v.y * 210 + ph) * 0.035);
       pos.setXYZ(i, v.x, v.y, v.z);
     }
     g.rotateZ(-0.35); // si apre verso l'esterno

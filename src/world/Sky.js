@@ -51,9 +51,13 @@ export function createSkyDome(radius = 1400) {
         col += vec3(1.0, 0.6, 0.75) * uGlow * pow(1.0 - h, 3.0) * 0.12;
         // Disco del sole ben visibile + alone.
         float sunVis = smoothstep(-0.08, 0.02, sd.y);
-        float disc = smoothstep(0.99955, 0.99975, s);
-        vec3 sunCol = mix(vec3(1.0, 0.55, 0.25), vec3(1.0, 0.97, 0.88), smoothstep(0.0, 0.35, sd.y));
-        col += sunCol * sunVis * (disc * 18.0 + pow(s, 400.0) * 1.6 + pow(s, 40.0) * 0.3 + pow(s, 6.0) * 0.08);
+        float disc = smoothstep(0.99875, 0.999, s);
+        vec3 sunCol = mix(vec3(1.0, 0.28, 0.12), vec3(1.0, 0.97, 0.88), smoothstep(0.32, 0.6, sd.y));
+        // Alone arancio morbido + disco rosso pieno (non bruciato dal tone mapping).
+        col += sunCol * sunVis * (pow(s, 300.0) * 0.35 + pow(s, 40.0) * 0.3 + pow(s, 6.0) * 0.12);
+        vec3 discCol = mix(vec3(0.92, 0.08, 0.03), vec3(1.0, 0.97, 0.88), smoothstep(0.32, 0.6, sd.y));
+        float core = smoothstep(0.9991, 0.9999, s); // centro un po' più chiaro
+        col = mix(col, discCol * (0.85 + core * 0.45) + vec3(0.15, 0.06, 0.0) * core, disc * sunVis);
         // Stelle e luna di notte.
         if (uNight > 0.01) {
           vec3 g = floor(d * 380.0);

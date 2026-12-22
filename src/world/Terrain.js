@@ -129,7 +129,8 @@ export function bakeGround(field, size = 1024) {
     const s = (0.05 + rng() * 0.08) * k;
     g.fillRect(toPx(x + (rng() - 0.5) * furrowW), toPx(z + (rng() - 0.5) * furrowH), s, s);
   }
-  mg.fillStyle = '#000';
+  // Tra le piante l'erba c'è (v0.5), solo un po' più bassa che sui bordi.
+  mg.fillStyle = '#9a9a9a';
   for (const [x, z] of plants) mg.fillRect(mPx(x - furrowW / 2), mPx(z - 0.4), furrowW * mk, 0.8 * mk);
 
   // 5) Bordo della recinzione esterna: striscia d'erba più scura.
@@ -266,37 +267,73 @@ export function createLandscape() {
   return { group, water };
 }
 
-/** Albero stilizzato a chioma tondeggiante (stile cartoon brillante). */
+/**
+ * Quercia (v0.5): tronco nodoso che si apre in rami visibili e una chioma larga
+ * fatta di tanti ciuffi bitorzoluti; il colore varia per ciuffo e per "grappolo"
+ * di foglie (macchie chiare dove batte la luce, scure all'interno).
+ */
 function treeGeometries(seed) {
   const rng = mulberry32(seed);
-  const trunk = new THREE.CylinderGeometry(0.22, 0.38, 3.2, 10);
-  trunk.translate(0, 1.6, 0);
+  // Tronco + rami principali (cilindri affusolati inclinati, uniti).
+  const wood = [];
+  const trunk = new THREE.CylinderGeometry(0.26, 0.48, 3.0, 12, 4);
+  const tp = trunk.attributes.position;
+  for (let i = 0; i < tp.count; i++) { // radici svasate alla base
+    const y = tp.getY(i);
+    if (y < -1.2) { const k = 1 + (-1.2 - y) * 1.2; tp.setX(i, tp.getX(i) * k); tp.setZ(i, tp.getZ(i) * k); }
+  }
+  trunk.translate(0, 1.5, 0);
+  wood.push(trunk);
+  const limbs = [];
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + rng() * 0.5, tilt = 0.55 + rng() * 0.3, len = 2.2 + rng() * 0.8;
+    const b = new THREE.CylinderGeometry(0.09, 0.2, len, 7);
+    b.translate(0, len / 2, 0);
+    b.rotateZ(tilt); b.rotateY(a);
+    b.translate(0, 2.7, 0);
+    wood.push(b);
+    limbs.push([Math.cos(a) * Math.sin(tilt) * len * -1, 2.7 + Math.cos(tilt) * len, Math.sin(a) * Math.sin(tilt) * len]);
+  }
+  const trunkGeo = mergeGeometries(wood.map((g) => { g.deleteAttribute('uv'); return g; }));
+  // Chioma larga a ciuffi.
   const blobs = [];
-  const n = 4;
-  for (let i = 0; i < n; i++) {
-    const r = 1.4 + rng() * 0.9;
-    const g = new THREE.IcosahedronGeometry(r, 2);
-    const a = (i / n) * Math.PI * 2;
-    g.translate(Math.cos(a) * 1.1, 3.6 + rng() * 1.2, Math.sin(a) * 1.1);
+  const centers = [[0, 5.3, 0, 2.0]];
+  for (const [x, y, z] of limbs) centers.push([x * 1.05, y + 0.6, z * 1.05, 1.5 + rng() * 0.5]);
+  for (let i = 0; i < 3; i++) {
+    const a = rng() * Math.PI * 2, r = 1.2 + rng() * 1.6;
+    centers.push([Math.cos(a) * r, 4.4 + rng() * 1.8, Math.sin(a) * r, 1.2 + rng() * 0.6]);
+  }
+  const lo = new THREE.Color(0x24561a), mid = new THREE.Color(0x4e8f2c), hi = new THREE.Color(0xa9d957), cc = new THREE.Color();
+  const col = [];
+  for (const [x, y, z, r] of centers) {
+    const ico = new THREE.IcosahedronGeometry(r, 2);
+    ico.deleteAttribute('uv'); ico.deleteAttribute('normal');
+    const g = mergeVertices(ico);
+    const pa = g.attributes.position;
+    const ph = rng() * 10;
+    for (let i = 0; i < pa.count; i++) {
+      const v = new THREE.Vector3().fromBufferAttribute(pa, i);
+      const n = v.clone().normalize();
+      // bitorzoli: grappoli di foglie che sporgono
+      const bump = 1 + 0.16 * Math.sin(n.x * 6 + ph) * Math.sin(n.y * 7 + ph * 0.5) * Math.sin(n.z * 6 - ph) + 0.08 * Math.sin(n.x * 15 + n.z * 13 + ph);
+      v.multiplyScalar(bump);
+      v.y *= 0.82;
+      pa.setXYZ(i, v.x + x, v.y + y, v.z + z);
+    }
     blobs.push(g);
   }
-  const top = new THREE.IcosahedronGeometry(1.8, 2);
-  top.translate(0, 5.0, 0);
-  blobs.push(top);
-  // Chioma liscia: vertici uniti → normali morbide (niente sfaccettature).
-  const crown = mergeGeometries(blobs.map((g) => { g.deleteAttribute('uv'); g.deleteAttribute('normal'); return mergeVertices(g); }));
-  // Sfumatura verticale: più scuro sotto, più chiaro in cima (finto ambient occlusion).
+  const crown = mergeGeometries(blobs);
   const pos = crown.attributes.position;
-  const col = [];
-  const lo = new THREE.Color(0x2f7d22), hi = new THREE.Color(0x9ad94a), cc = new THREE.Color();
   for (let i = 0; i < pos.count; i++) {
-    const t = smooth(2.4, 6.6, pos.getY(i));
-    cc.copy(lo).lerp(hi, t);
+    const y = pos.getY(i), x = pos.getX(i), z = pos.getZ(i);
+    const t = smooth(3.0, 7.0, y);
+    const spot = 0.5 + 0.5 * Math.sin(x * 2.3 + z * 1.7) * Math.sin(y * 2.9 - x);
+    cc.copy(lo).lerp(mid, Math.min(1, t * 1.5)).lerp(hi, Math.max(0, t - 0.45) * 0.9 + spot * 0.25);
     col.push(cc.r, cc.g, cc.b);
   }
   crown.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   crown.computeVertexNormals();
-  return { trunk, crown };
+  return { trunk: trunkGeo, crown };
 }
 
 /**
@@ -350,7 +387,8 @@ export function createTrees(maxCount = 360, seed = 5, hedgeCount = 320) {
     placed++;
   }
   trunkMesh.count = crownMesh.count = placed;
-  trunkMesh.castShadow = crownMesh.castShadow = true;
+  // Alberi lontani (oltre i 200 m): niente ombre, risparmiano milioni di triangoli.
+  trunkMesh.castShadow = crownMesh.castShadow = false;
   crownMesh.receiveShadow = true;
   crownMesh.userData.total = placed;
   return { trunkMesh, crownMesh, total: placed };

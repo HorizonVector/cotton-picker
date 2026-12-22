@@ -10,7 +10,9 @@
  */
 import * as THREE from 'three';
 import { AREAS } from '../config/balance.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { makeSignTexture, makePlanksTexture } from './textures.js';
+import { mulberry32 } from '../logic/random.js';
 
 const GATE_HALF = 2.6;
 
@@ -53,50 +55,77 @@ export class Fences {
     const wood = new THREE.MeshStandardMaterial({ map: makePlanksTexture('#8a5a33', 3), roughness: 0.9 });
     const gateMat = new THREE.MeshStandardMaterial({ map: makePlanksTexture('#b0532f', 6), roughness: 0.8 });
     // Pali squadrati con cappello a piramide (forme meno tondeggianti).
-    const postGeo = new THREE.BoxGeometry(0.17, 1.4, 0.17);
+    const darkWood = new THREE.MeshStandardMaterial({ map: makePlanksTexture('#5e3a20', 3, [1, 1], 7), roughness: 0.85 });
+    const braceWood = new THREE.MeshStandardMaterial({ map: makePlanksTexture('#9a6a40', 3, [2, 1], 8), roughness: 0.9 });
+    const iron = new THREE.MeshStandardMaterial({ color: 0x3a3632, metalness: 0.6, roughness: 0.5 });
+    const postGeo = new RoundedBoxGeometry(0.18, 1.4, 0.18, 1, 0.025);
     postGeo.translate(0, 0.7, 0);
-    const capGeo = new THREE.ConeGeometry(0.15, 0.16, 4);
+    const capGeo = new THREE.ConeGeometry(0.16, 0.18, 4);
     capGeo.rotateY(Math.PI / 4);
+    const bandGeo = new THREE.BoxGeometry(0.2, 0.04, 0.2);
+    const railGeo = new THREE.BoxGeometry(1, 0.11, 0.045); // migliaia di campate: geometria leggera
+    const nailGeo = new THREE.CylinderGeometry(0.012, 0.012, 0.012, 6).rotateX(Math.PI / 2);
 
     AREAS.forEach((area, i) => {
       const next = AREAS[i + 1];
       const half = area.half;
       const group = new THREE.Group();
-      // Pali (instanced) e cappellotti.
+      // Pali (instanced): leggere differenze di altezza e rotazione, come una
+      // staccionata vera; cappello a piramide e un anello di ferro.
+      const rng = mulberry32(900 + i);
+      const ts = [];
+      for (let t = -half; t <= half + 0.01; t += 2.2) if (Math.abs(t) >= GATE_HALF + 0.5) ts.push(t);
       const posts = [];
-      for (let t = -half; t <= half + 0.01; t += 2.5) {
-        if (Math.abs(t) < GATE_HALF + 0.5) continue;
-        posts.push([t, -half], [t, half], [-half, t], [half, t]);
-      }
+      for (const t of ts) posts.push([t, -half], [t, half], [-half, t], [half, t]);
       const postMesh = new THREE.InstancedMesh(postGeo, wood, posts.length);
-      const capMesh = new THREE.InstancedMesh(capGeo, wood, posts.length);
-      const mtx = new THREE.Matrix4();
+      const capMesh = new THREE.InstancedMesh(capGeo, darkWood, posts.length);
+      const bandMesh = new THREE.InstancedMesh(bandGeo, iron, posts.length);
+      const mtx = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
       posts.forEach(([x, z], k) => {
-        postMesh.setMatrixAt(k, mtx.makeTranslation(x, 0, z));
-        capMesh.setMatrixAt(k, mtx.makeTranslation(x, 1.48, z));
+        const hk = 0.94 + rng() * 0.1;
+        q.setFromAxisAngle(up, (rng() - 0.5) * 0.25);
+        postMesh.setMatrixAt(k, mtx.compose(new THREE.Vector3(x, 0, z), q, sc.set(1, hk, 1)));
+        capMesh.setMatrixAt(k, mtx.compose(new THREE.Vector3(x, 1.4 * hk + 0.08, z), q, sc.set(1, 1, 1)));
+        bandMesh.setMatrixAt(k, mtx.compose(new THREE.Vector3(x, 1.2 * hk, z), q, sc.set(1, 1, 1)));
       });
       postMesh.castShadow = capMesh.castShadow = true;
-      group.add(postMesh, capMesh);
+      group.add(postMesh, capMesh, bandMesh);
 
-      // Traverse.
-      const segLen = half - GATE_HALF - 0.3;
-      const railGeo = new THREE.BoxGeometry(segLen, 0.1, 0.05);
-      const addRail = (x, y, z, ry) => {
-        const m = new THREE.Mesh(railGeo, wood);
-        m.position.set(x, y, z);
-        m.rotation.y = ry;
-        m.castShadow = true;
-        group.add(m);
-      };
-      for (const y of [0.5, 1.05]) {
+      // Campate tra un palo e l'altro: tre traverse a tavola (un po' storte) e
+      // una croce di Sant'Andrea; chiodi sulle traverse.
+      const spans = [];
+      for (let k = 0; k < ts.length - 1; k++) {
+        const t0 = ts[k], t1 = ts[k + 1];
+        if (t0 < 0 && t1 > 0) continue; // varco del cancello
+        const c = (t0 + t1) / 2, len = t1 - t0;
+        spans.push([c, -half, 0, len], [c, half, 0, len], [-half, c, Math.PI / 2, len], [half, c, Math.PI / 2, len]);
+      }
+      const railMesh = new THREE.InstancedMesh(railGeo, wood, spans.length * 3);
+      const braceMesh = new THREE.InstancedMesh(railGeo, braceWood, spans.length * 2);
+      const nailMesh = new THREE.InstancedMesh(nailGeo, iron, spans.length * 6);
+      let r = 0, bi = 0, ni = 0;
+      const e = new THREE.Euler();
+      for (const [x, z, ry, len] of spans) {
+        const along = new THREE.Vector3(Math.cos(ry), 0, -Math.sin(ry));
+        const out = new THREE.Vector3(Math.sin(ry), 0, Math.cos(ry)).multiplyScalar(0.11 * (z === half || x === half ? 1 : -1));
+        for (const y of [0.38, 0.78, 1.15]) {
+          e.set(0, ry, (rng() - 0.5) * 0.035);
+          q.setFromEuler(e);
+          railMesh.setMatrixAt(r++, mtx.compose(new THREE.Vector3(x + out.x, y + (rng() - 0.5) * 0.03, z + out.z), q, sc.set(len + 0.12, 1, 1)));
+          for (const sgn of [-1, 1]) {
+            const p = new THREE.Vector3(x, y, z).addScaledVector(along, sgn * len / 2).addScaledVector(out, 1.45);
+            nailMesh.setMatrixAt(ni++, mtx.compose(p, q.identity(), sc.set(1, 1, 1)));
+          }
+        }
+        const diag = Math.hypot(len, 0.77), ang = Math.atan2(0.77, len);
         for (const sgn of [-1, 1]) {
-          const c = sgn * (GATE_HALF + 0.3 + segLen / 2);
-          addRail(c, y, -half, 0);
-          addRail(c, y, half, 0);
-          addRail(-half, y, c, Math.PI / 2);
-          addRail(half, y, c, Math.PI / 2);
+          e.set(0, ry, sgn * ang, 'YXZ');
+          q.setFromEuler(e);
+          braceMesh.setMatrixAt(bi++, mtx.compose(new THREE.Vector3(x - out.x * 0.6, 0.77, z - out.z * 0.6), q, sc.set(diag, 0.8, 0.8)));
         }
       }
+      railMesh.castShadow = braceMesh.castShadow = true;
+      group.add(railMesh, braceMesh, nailMesh);
 
       // Cancelli a due ante + arco con cartello.
       const gatesDef = [
@@ -116,22 +145,44 @@ export class Fences {
       }
       const signMat = new THREE.MeshStandardMaterial({ map: signTex, emissive: 0x222222, emissiveMap: signTex });
       const doors = [];
-      const doorGeo = new THREE.BoxGeometry(GATE_HALF, 1.25, 0.08);
+      const plankGeo = new RoundedBoxGeometry(GATE_HALF / 6 - 0.025, 1.3, 0.07, 1, 0.015);
+    const doorRailGeo = new RoundedBoxGeometry(GATE_HALF - 0.05, 0.13, 0.05, 1, 0.015);
+    const hingeGeo = new THREE.BoxGeometry(GATE_HALF * 0.3, 0.07, 0.02);
+    const gatePostGeo = new RoundedBoxGeometry(0.32, 3.4, 0.32, 2, 0.04);
+    const gateCapGeo = new THREE.ConeGeometry(0.28, 0.32, 4).rotateY(Math.PI / 4);
       for (const g of gatesDef) {
         const pivot = new THREE.Group();
         pivot.position.set(g.x, 0, g.z);
         pivot.rotation.y = g.ry;
         for (const sx of [-1, 1]) {
-          const post = new THREE.Mesh(new THREE.BoxGeometry(0.3, 3.4, 0.3), wood);
+          const post = new THREE.Mesh(gatePostGeo, wood);
           post.position.set(sx * (GATE_HALF + 0.15), 1.7, 0);
           post.castShadow = true;
           pivot.add(post);
+          const pcap = new THREE.Mesh(gateCapGeo, darkWood);
+          pcap.position.set(sx * (GATE_HALF + 0.15), 3.62, 0);
+          pivot.add(pcap);
           // Anta: cerniera sul palo laterale.
           const hinge = new THREE.Group();
           hinge.position.set(sx * GATE_HALF, 0, 0);
-          const door = new THREE.Mesh(doorGeo, gateMat);
+          // Anta a doghe verticali con traverse e cerniere di ferro.
+          const door = new THREE.Group();
           door.position.set(-sx * GATE_HALF / 2, 0.8, 0);
-          door.castShadow = true;
+          const nPl = 6, plW = GATE_HALF / nPl;
+          for (let k = 0; k < nPl; k++) {
+            const pl = new THREE.Mesh(plankGeo, gateMat);
+            pl.position.set(-GATE_HALF / 2 + plW * (k + 0.5), (k % 2) * 0.03, 0);
+            pl.castShadow = true;
+            door.add(pl);
+          }
+          for (const y of [-0.45, 0.45]) {
+            const rail = new THREE.Mesh(doorRailGeo, wood);
+            rail.position.set(0, y, 0.06);
+            door.add(rail);
+            const hg = new THREE.Mesh(hingeGeo, iron);
+            hg.position.set(sx * GATE_HALF * 0.38, y, 0.09);
+            door.add(hg);
+          }
           hinge.add(door);
           const brace = new THREE.Mesh(new THREE.BoxGeometry(GATE_HALF * 1.05, 0.08, 0.1), wood);
           brace.position.set(-sx * GATE_HALF / 2, 0.8, 0.02);

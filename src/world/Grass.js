@@ -13,11 +13,11 @@ import * as THREE from 'three';
 import { mulberry32 } from '../logic/random.js';
 import { GROUND_HALF } from './Terrain.js';
 
-const BLADE_H = 0.26;
+const BLADE_H = 0.4; // v0.5: erba più alta e più visibile
 
 function bladeGeometry() {
   // Filo affusolato a 3 segmenti, con colore più scuro alla base.
-  const segs = 3, w = 0.035;
+  const segs = 3, w = 0.045;
   const pos = [], col = [], nor = [], idx = [];
   const base = new THREE.Color(0x3f8a2a), tip = new THREE.Color(0xb4ea6a), c = new THREE.Color();
   for (let i = 0; i <= segs; i++) {
@@ -42,7 +42,7 @@ function bladeGeometry() {
 }
 
 export class Grass {
-  constructor(scene, maxBlades = 70000) {
+  constructor(scene, maxBlades = 160000) {
     this.uniforms = {
       uTime: { value: 0 },
       uCenter: { value: new THREE.Vector2() },
@@ -66,7 +66,8 @@ export class Grass {
           float inside = step(abs(wp.x), uGroundHalf - 1.0) * step(abs(wp.y), uGroundHalf - 1.0);
           float mask = texture2D(uMask, muv).r * inside;
           float fade = 1.0 - smoothstep(uTile * 0.32, uTile * 0.5, length(wp - uCenter));
-          float h = mask * fade;
+          float clump = 0.75 + 0.35 * sin(wp.x * 0.9 + sin(wp.y * 0.7) * 2.0) * sin(wp.y * 1.1 + wp.x * 0.3);
+          float h = mask * fade * clump;
           vec3 local = (instanceMatrix * vec4(transformed, 1.0)).xyz - instRoot.xyz;
           float hy = clamp(transformed.y / ${BLADE_H.toFixed(3)}, 0.0, 1.0);
           // Vento: onde che attraversano il prato.
@@ -103,7 +104,7 @@ export class Grass {
     const up = new THREE.Vector3(0, 1, 0);
     for (let i = 0; i < this.maxBlades; i++) {
       q.setFromAxisAngle(up, rng() * Math.PI * 2);
-      const k = 0.5 + rng() * 0.7;
+      const k = 0.55 + rng() * 0.8;
       m.compose(p.set((rng() - 0.5) * tile, 0, (rng() - 0.5) * tile), q, s.set(1, k, 1));
       this.mesh.setMatrixAt(i, m);
     }

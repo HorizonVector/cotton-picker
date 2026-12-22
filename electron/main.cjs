@@ -35,7 +35,9 @@ function createWindow() {
   });
   Menu.setApplicationMenu(null);
   win.once('ready-to-show', () => {
+    // Il gioco parte già a schermo intero (F11 per tornare in finestra).
     win.maximize();
+    win.setFullScreen(true);
     win.show();
   });
 

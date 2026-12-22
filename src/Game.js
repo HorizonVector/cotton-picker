@@ -31,6 +31,8 @@ import { Interaction } from './world/Interaction.js';
 import { UIManager } from './ui/UIManager.js';
 import { HUD } from './ui/HUD.js';
 import { createMainMenu, createPauseMenu } from './ui/Menus.js';
+import { MenuBackground } from './ui/MenuBackground.js';
+import { SUNSET_TIME } from './logic/DayTime.js';
 import { createSettingsScreen } from './ui/SettingsPanel.js';
 import { createSlotsScreen } from './ui/SaveSlotsPanel.js';
 import { SkillMenu } from './ui/SkillMenu.js';
@@ -66,6 +68,7 @@ export class Game {
 
     // --- UI ---
     this.ui = new UIManager(uiRoot, this.audio);
+    this.menuBg = new MenuBackground();
     this.hud = new HUD(uiRoot);
 
     // --- Sessione (null finché non si avvia/carica una partita) ---
@@ -225,9 +228,13 @@ export class Game {
         this.particles.pool.forEach((p) => { p.life = 0; p.mesh.visible = false; });
         this._showPreview(); // ricarica pulita: la sessione precedente viene scartata
         document.body.classList.add('in-menu');
+        this.menuBg.start();
         this._showMainMenu();
       },
-      exit: () => document.body.classList.remove('in-menu'),
+      exit: () => {
+        document.body.classList.remove('in-menu');
+        this.menuBg.stop();
+      },
       update: (dt) => {
         this.menuAngle += dt * 0.04;
         const r = 34;
@@ -489,8 +496,8 @@ export class Game {
       });
     }
     // Ciclo giorno/notte: in partita segue l'ora salvata; nel menu scorre lentamente.
-    if (inGame) this.world.setTime(this.session.dayTime);
-    else this.world.setTime((this.menuTime = (this.menuTime + dt / 600) % 1));
+    // Tramonto fisso: l'ora viene applicata una volta sola (vedi costruttore).
+    if (this.world.cycle.t !== SUNSET_TIME) this.world.setTime(SUNSET_TIME);
     if (this.camShake > 0.01 && this.sm.is(GameState.Playing) && this.settings.cameraShake) {
       const k = this.camShake * this.camShake;
       this.camera.rotation.x += Math.sin(this.time * 55) * 0.007 * k;

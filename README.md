@@ -81,7 +81,16 @@ L'elenco dei comandi è anche nelle Impostazioni, scheda **Comandi**.
 
 ## Grafica
 
-Stile cartoon brillante: cielo con **sole visibile**, luna e stelle e **ciclo giorno/notte**,
+Il gioco è **sempre al tramonto** (dalla v0.5): sole rosso basso sopra le montagne, luce calda,
+lampioni e finestre già accesi. Colori accesi e saturi, puntatore del mouse in stile cartoon.
+Al centro della piazza (ora molto più grande, con mattoni di colori diversi che sporgono appena)
+c'è una **grande quercia** con migliaia di foglie che ondeggiano. Erba alta ovunque, anche tra le
+piante. Staccionate con traverse, croci e chiodi; pozzo rotondo in pietra; chioschi con scandole,
+assi, sacchi, attrezzi appesi e bandierine. Il menu iniziale ha uno **sfondo animato**: tramonto
+con il sole che scende dietro le montagne e piante di cotone che oscillano piano.
+L'app desktop parte già **a schermo intero** (F11 per la finestra).
+
+Stile cartoon brillante: cielo con **sole visibile**, luna e stelle,
 nuvole lisce, colline con campagna coltivata a appezzamenti, siepi, fattorie con fienili, silos e
 mulini, montagne, lago, erbetta che ondeggia e **si piega al tuo passaggio**.
 Piante di cotone realistiche (fusto curvo e affusolato, rami ad arco, capsule a 5 brattee,

@@ -70,7 +70,15 @@ export class FieldView {
     this.bollMid = buildBoll('mid');
     this.farGeo = buildFarPlant(this.variants[0].high);
     this.skelMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0, side: THREE.DoubleSide });
-    this.bollMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, emissive: 0x141412 });
+    this.bollMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, emissive: 0x161410 });
+    // Cotone "peloso": bordo luminoso controluce (fibre che diffondono la luce),
+    // come la lanugine del cotone vero al tramonto.
+    this.bollMat.onBeforeCompile = (sh) => {
+      sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `
+        float fuzz = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 2.2);
+        outgoingLight += vec3(1.0, 0.86, 0.72) * fuzz * 0.42;
+        #include <opaque_fragment>`);
+    };
     this.farMat = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x111110 });
 
     // ---- Parametri per pianta (typed array: ~127.000 piante) ----

@@ -152,11 +152,11 @@ export function toolUpgradeCost(tool, level) {
  * cioè il 70% di tutto il cotone presente nelle aree 1..N. Il progresso si legge
  * sul cartello del cancello.
  */
-export const HUB_HALF = 10;
+export const HUB_HALF = 19; // v0.5: piazza molto più grande, con la grande quercia al centro
 export const AREA_DEFS = [
-  { id: 1, name: 'Campo del Nonno', half: 27, plants: 2000, stock: 5 },
-  { id: 2, name: 'Valle Bianca', half: 68, plants: 15000, stock: 5 },
-  { id: 3, name: 'Piana del Sole', half: 120, plants: 40000, stock: 5 },
+  { id: 1, name: 'Campo del Nonno', half: 32, plants: 2000, stock: 5 },
+  { id: 2, name: 'Valle Bianca', half: 70, plants: 15000, stock: 5 },
+  { id: 3, name: 'Piana del Sole', half: 121, plants: 40000, stock: 5 },
   { id: 4, name: 'Distesa Infinita', half: 176, plants: 70000, stock: 5 },
 ];
 export const UNLOCK_RATIO = 0.7;

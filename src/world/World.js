@@ -46,7 +46,7 @@ export class World {
     this.scene.add(this.rocks);
     this.countryside = new Countryside(this.scene);
 
-    this.grass = new Grass(this.scene, 90000);
+    this.grass = new Grass(this.scene, 160000);
     this.buildings = new Buildings(this.scene);
     this.colliders = this.buildings.colliders;
     this.groundSize = 0;
@@ -113,7 +113,6 @@ export class World {
     this.scene.environmentIntensity = 0.55;
     this.setTime(this.cycle.t);
     this.trees.trunkMesh.count = this.trees.crownMesh.count = Math.floor(this.trees.total * p.trees);
-    this.trees.crownMesh.castShadow = this.trees.trunkMesh.castShadow = p.shadows;
     this.clouds.count = Math.floor(this.clouds.userData.total * p.clouds);
     this.grass.setQuality(p);
     this.buildings.setQuality(p);
@@ -145,8 +144,9 @@ export class World {
     this.scene.environmentIntensity = 0.55 * (0.2 + 0.8 * c.daylight);
     this.fill.intensity = 0.6 * (0.3 + 0.7 * c.daylight);
     this.clouds.material.color.copy(c.cloud);
-    this.buildings.setNight(c.night);
-    this.countryside.setNight(c.night);
+    // Al tramonto lampioni e finestre sono già accesi: luce calda e accogliente.
+    this.buildings.setNight(Math.max(c.night, 0.5));
+    this.countryside.setNight(Math.max(c.night, 0.6));
     this.water.material.emissive?.setRGB(0, 0, 0);
   }
 

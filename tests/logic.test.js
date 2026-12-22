@@ -62,7 +62,7 @@ test('aree piene: 2.000 / 15.000 / 40.000 / 70.000 piante, 5 batuffoli ciascuna'
 
 test('ricerca delle piante vicine con la griglia = ricerca esaustiva', () => {
   const f = new FieldState(9);
-  for (const [x, z, r] of [[15, 15, 2.5], [-40, 3, 4], [0, -100, 3.2], [170, 170, 6]]) {
+  for (const [x, z, r] of [[25, 25, 2.5], [-40, 5, 4], [0, -100, 3.2], [170, 170, 6]]) {
     const fast = [];
     f.forEachNear(x, z, r, (a, i) => fast.push(`${a}:${i}`));
     const slow = [];

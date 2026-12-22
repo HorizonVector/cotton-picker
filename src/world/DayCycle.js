@@ -17,14 +17,16 @@ export { clockString, phaseName } from '../logic/DayTime.js';
 
 
 const C = (hex) => new THREE.Color(hex);
+const ARC_ROT = Math.atan2(-0.86, -0.5) - Math.atan2(0.25, -1);
 // Tavolozze per altezza del sole (seno dell'elevazione): notte → alba/tramonto → giorno.
 const NIGHT = {
   zenith: C(0x0a1430), horizon: C(0x1f2d52), light: C(0x8fa8ff), lightI: 0.55,
   hemiSky: C(0x40558f), hemiGround: C(0x1b2616), hemiI: 0.5, cloud: C(0x3a4660), exposure: 1.0,
 };
+// Tramonto caldo e accogliente (il gioco resta a quest'ora dalla v0.5).
 const GOLDEN = {
-  zenith: C(0x4a6fb0), horizon: C(0xffa065), light: C(0xff9e5a), lightI: 1.7,
-  hemiSky: C(0xffc9a0), hemiGround: C(0x5d6a3a), hemiI: 0.75, cloud: C(0xffc2a0), exposure: 1.0,
+  zenith: C(0x5a5aa8), horizon: C(0xff9358), light: C(0xffa060), lightI: 2.3,
+  hemiSky: C(0xffbf98), hemiGround: C(0x6f5f36), hemiI: 0.95, cloud: C(0xffa884), exposure: 1.0,
 };
 const DAY = {
   zenith: C(0x2f86e8), horizon: C(0xcfeeff), light: C(0xfff0d2), lightI: 3.0,
@@ -66,6 +68,8 @@ export class DayCycle {
     this.sunDir.set(Math.cos(ang), Math.sin(e) , -Math.sin(ang) * 0.55 + 0.25).normalize();
     // Ricalcola con l'elevazione vera (y = sin e) mantenendo la direzione orizzontale.
     const horiz = new THREE.Vector2(this.sunDir.x, this.sunDir.z).normalize();
+    // Arco ruotato: il sole tramonta a nord-ovest, davanti/a sinistra di chi parte dalla piazza.
+    horiz.rotateAround(new THREE.Vector2(), ARC_ROT);
     this.sunDir.set(horiz.x * Math.cos(e), Math.sin(e), horiz.y * Math.cos(e));
     this.moonDir.set(-this.sunDir.x, Math.max(0.25, -this.sunDir.y), -this.sunDir.z).normalize();
 
@@ -73,17 +77,17 @@ export class DayCycle {
     this.daylight = smooth(-0.12, 0.3, h);
     this.night = 1 - smooth(-0.2, 0.02, h);
     // Luce dorata attorno all'orizzonte (alba e tramonto).
-    this.sunGlow = smooth(-0.15, 0.02, h) * (1 - smooth(0.05, 0.4, h));
+    this.sunGlow = smooth(-0.15, 0.02, h) * (1 - smooth(0.25, 0.6, h));
 
     const mix = (key) => {
       const out = this[key];
-      if (h >= 0.05) out.copy(GOLDEN[key]).lerp(DAY[key], smooth(0.05, 0.45, h));
+      if (h >= 0.05) out.copy(GOLDEN[key]).lerp(DAY[key], smooth(0.3, 0.7, h));
       else out.copy(NIGHT[key]).lerp(GOLDEN[key], smooth(-0.18, 0.05, h));
       return out;
     };
     for (const key of ['zenith', 'horizon', 'light', 'hemiSky', 'hemiGround', 'cloud']) mix(key);
     const num = (key) => (h >= 0.05
-      ? THREE.MathUtils.lerp(GOLDEN[key], DAY[key], smooth(0.05, 0.45, h))
+      ? THREE.MathUtils.lerp(GOLDEN[key], DAY[key], smooth(0.3, 0.7, h))
       : THREE.MathUtils.lerp(NIGHT[key], GOLDEN[key], smooth(-0.18, 0.05, h)));
     // Breve calo d'intensità quando la luce passa dal sole alla luna (niente scatti d'ombra).
     this.lightI = num('lightI') * (0.25 + 0.75 * smooth(0, 0.07, Math.abs(h + 0.06)));

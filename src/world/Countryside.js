@@ -5,6 +5,7 @@
  * l'orizzonte non c'è più il "vuoto".
  */
 import * as THREE from 'three';
+import { mergeStatic } from './mergeStatic.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mulberry32 } from '../logic/random.js';
 import { terrainHeight, softFog, GROUND_HALF, LAKE } from './Terrain.js';
@@ -162,6 +163,7 @@ export class Countryside {
       this.group.add(farm);
       placed++;
     }
+    mergeStatic(this.group, this.rotors);
     scene.add(this.group);
   }
 

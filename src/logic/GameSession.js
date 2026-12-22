@@ -19,9 +19,9 @@ import { Backpack } from './Backpack.js';
 import { Upgrades, Toolbox, computeStats } from './Progression.js';
 import { FieldState } from './FieldState.js';
 import { randomSeed } from './random.js';
-import { advanceTime, START_TIME } from './DayTime.js';
+import { SUNSET_TIME } from './DayTime.js';
 
-export const SPAWN = Object.freeze({ x: 0, y: 0, z: 7, yaw: 0, pitch: -0.05 });
+export const SPAWN = Object.freeze({ x: 0, y: 0, z: 13, yaw: 0, pitch: 0.02 });
 
 export class GameSession {
   constructor(bus, data = {}) {
@@ -30,7 +30,7 @@ export class GameSession {
     this.totalEarned = Math.max(0, Number(data.totalEarned) || 0);
     this.playTime = Math.max(0, Number(data.playTime) || 0);
     /** Ora del giorno 0..1 (0 = mezzanotte, 0,5 = mezzogiorno). */
-    this.dayTime = Number.isFinite(data.dayTime) ? ((data.dayTime % 1) + 1) % 1 : START_TIME;
+    this.dayTime = SUNSET_TIME; // tramonto fisso (l'ora salvata nelle vecchie partite è ignorata)
     this.upgrades = new Upgrades(data.upgrades);
     this.toolbox = new Toolbox(data.tools?.owned, data.tools?.equipped, data.tools?.levels);
     this.backpack = new Backpack(data.backpack);
@@ -111,7 +111,6 @@ export class GameSession {
 
   update(dt) {
     this.playTime += dt;
-    this.dayTime = advanceTime(this.dayTime, dt);
   }
 
   /**

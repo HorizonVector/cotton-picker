@@ -63,8 +63,8 @@ Le transizioni permesse sono elencate in `core/StateMachine.js`; le altre vengon
 * Ogni batuffolo vale **0,25 $** (più l'eventuale bonus vendita); i soldi hanno i centesimi.
 * Raccolta: 2,5 s per batuffolo a mani nude; upgrade e utensili lo riducono (Mani svelte −20% max,
   utensili fino a ×2,5) e gli utensili migliori lavorano più piante insieme (3 e 6).
-* **Ciclo giorno/notte** (`logic/DayTime.js` + `world/DayCycle.js`): ora salvata nella partita,
-  20 minuti per giornata (notte 2,5× più veloce). Cielo, sole/luna/stelle, luci, nebbia, nuvole,
+* **Tramonto fisso** (v0.5, `SUNSET_TIME` in `logic/DayTime.js`): il ciclo giorno/notte resta nel
+  codice (`world/DayCycle.js`) ma il gioco è sempre al tramonto; l'ora salvata viene ignorata. Cielo, sole/luna/stelle, luci, nebbia, nuvole,
   lampioni e finestre delle fattorie seguono l'ora.
 
 ## Grafica e prestazioni

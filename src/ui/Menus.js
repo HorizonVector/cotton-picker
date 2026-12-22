@@ -62,7 +62,6 @@ function logoSvg() {
 
 export function createMainMenu({ onNew, onLoad, onSettings, onQuit, hasSaves }) {
   return h('div', { class: 'screen main-menu' },
-    h('div', { class: 'menu-bg' }),
     h('div', { class: 'menu-center' },
       logoSvg(),
       h('p', { class: 'tagline' }, 'Raccogli. Vendi. Migliora. Conquista il campo.'),
@@ -73,7 +72,7 @@ export function createMainMenu({ onNew, onLoad, onSettings, onQuit, hasSaves }) 
         onQuit ? h('button', { class: 'btn pill', onclick: onQuit }, 'Esci dal gioco') : null,
       ),
     ),
-    h('div', { class: 'version' }, 'v0.4'),
+    h('div', { class: 'version' }, 'v0.5'),
   );
 }
 

@@ -23,17 +23,17 @@ import { parseResolution } from '../logic/Settings.js';
 export const QUALITY_PRESETS = {
   low: {
     shadows: false, shadowMap: 1024, shadowRadius: 1, shadowExtent: 30, scale: 0.75, fogDensity: 0.0024,
-    grassBlades: 16000, grassTile: 24, trees: 0.35, clouds: 0.4, envMap: false, fill: false,
+    grassBlades: 40000, grassTile: 28, trees: 0.35, clouds: 0.4, envMap: false, fill: false,
     plantDetail: 'low', plantLod: 0, plantMid: 20, plantFar: 75, plantShadows: false, groundTexture: 2048, pointLights: false, post: 'none',
   },
   medium: {
     shadows: true, shadowMap: 2048, shadowRadius: 2, shadowExtent: 38, scale: 1.0, fogDensity: 0.0017,
-    grassBlades: 45000, grassTile: 34, trees: 0.7, clouds: 0.75, envMap: true, fill: true,
+    grassBlades: 80000, grassTile: 38, trees: 0.7, clouds: 0.75, envMap: true, fill: true,
     plantDetail: 'high', plantLod: 10, plantMid: 28, plantFar: 115, plantShadows: false, groundTexture: 4096, pointLights: true, post: 'grade',
   },
   high: {
     shadows: true, shadowMap: 4096, shadowRadius: 3, shadowExtent: 48, scale: 2.0, fogDensity: 0.0013,
-    grassBlades: 90000, grassTile: 42, trees: 1, clouds: 1, envMap: true, fill: true,
+    grassBlades: 160000, grassTile: 50, trees: 1, clouds: 1, envMap: true, fill: true,
     plantDetail: 'high', plantLod: 13, plantMid: 36, plantFar: 145, plantShadows: true, groundTexture: 4096, pointLights: true, post: 'full',
   },
 };
@@ -42,7 +42,7 @@ export const QUALITY_PRESETS = {
 const GradeShader = {
   uniforms: {
     tDiffuse: { value: null },
-    uSaturation: { value: 1.18 },
+    uSaturation: { value: 1.36 }, // colori accesi e saturi (v0.5)
     uContrast: { value: 1.06 },
     uVignette: { value: 0.28 },
   },
@@ -98,6 +98,8 @@ export class Renderer {
     const r = this.renderer;
     const changed = r.shadowMap.enabled !== p.shadows;
     r.shadowMap.enabled = p.shadows;
+    // Senza post-processing (qualità bassa) la saturazione la fa il browser.
+    r.domElement.style.filter = p.post === 'none' ? 'saturate(1.35)' : '';
     if (world) {
       if (!world.envMap) world.initEnvironment(r);
       world.applyQuality(p);
