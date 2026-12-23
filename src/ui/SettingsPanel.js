@@ -29,8 +29,8 @@ const CONTROLS = [
   ['Guarda', ['Mouse']],
   ['Raccogli (tieni premuto)', ['E', 'Click']],
   ['Interagisci (vendi, chiosco, cancelli)', ['E']],
-  ['Menu abilità', ['TAB']],
-  ['Mappa', ['M']],
+  ['Menu Giocatore / Strumenti / Mappa', ['TAB']],
+  ['Cambia scheda del menu', ['Q', 'E']],
   ['Pausa', ['ESC']],
 ];
 
@@ -102,6 +102,7 @@ export function createSettingsScreen({ settings, onChange, onBack, title = 'Impo
       row('Risoluzione', cycle('resolution', RESOLUTIONS, (r) => (r === 'native' ? 'Nativa (finestra)' : r.replace('x', ' × ')))),
       row('Frequenza fotogrammi massima', cycle('fpsCap', FPS_CAPS, (f) => (f === 0 ? 'Illimitata' : `${f} FPS`))),
       row('Sincronizzazione verticale', toggle('vsync')),
+      row('Dimensione interfaccia', slider('uiScale', 0.75, 1.4, 0.05, (v) => `${Math.round(v * 100)}%`)),
       row('Luminosità', slider('brightness', -0.5, 0.5, 0.05, (v) => (v > 0 ? '+' : '') + v.toFixed(2).replace('.', ','))),
     ],
     graphics: (() => {

@@ -10,6 +10,8 @@ export const START_TIME = 0.29;      // (ciclo completo) nuova partita: ~7:00 de
  * e accogliente). Il sole è basso, rosso, appena sopra le montagne.
  */
 export const SUNSET_TIME = 0.714;
+/** v0.7: il gioco è di giorno, a metà mattina (sole alto, ombre corte, cielo azzurro). */
+export const GAME_TIME = 0.4;
 
 /** Avanza l'ora del giorno di `dt` secondi reali (la notte scorre più veloce). */
 export function advanceTime(t, dt) {

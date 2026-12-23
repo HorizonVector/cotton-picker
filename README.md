@@ -51,8 +51,8 @@ Se chiudi la finestra con modifiche non salvate, il gioco chiede conferma.
 | Mouse | Guarda (se il cursore si sblocca basta un click o un tasto) |
 | **E** o **click sinistro** (tieni premuto) | Raccogli il cotone dalla pianta mirata |
 | **E** | Vendi al punto vendita · apri il chiosco · usa una chiave al cancello |
-| **TAB** | Menu Abilità |
-| **M** | Mappa del territorio |
+| **TAB** | Menu di gioco: schede **Giocatore**, **Strumenti** e **Mappa** |
+| **Q** / **E** (nel menu TAB) | Scheda precedente / successiva · **Invio** compra · **↑ ↓** scegli |
 | **ESC** | Menu di pausa (Salva, Impostazioni, Torna al menu) |
 
 L'elenco dei comandi è anche nelle Impostazioni, scheda **Comandi**.
@@ -65,19 +65,38 @@ L'elenco dei comandi è anche nelle Impostazioni, scheda **Comandi**.
 2. Ogni ciclo mette cotone nello **zaino**; quando è pieno l'HUD lampeggia in rosso.
    Il cotone **non ricresce**: quando una pianta è vuota sparisce con un'animazione.
 3. Torna all'**hub centrale**: al **Punto vendita** i due venditori comprano il cotone a **0,25 $ a batuffolo**.
-4. Con **TAB** apri il Menu Abilità:
-   * **Personaggio**: capienza zaino, mani svelte, quantità per raccolta, raggio, bonus vendita, passo svelto
+4. Con **TAB** apri il menu di gioco (Q / E per cambiare scheda):
+   * **Giocatore**: capienza zaino, mani svelte, quantità per raccolta, raggio, bonus vendita, passo svelto
      (miglioramenti volutamente piccoli, con costi crescenti: la velocità scende al massimo del 20%);
-   * **Attrezzi**: potenzi di poco gli utensili che possiedi. Un utensile al massimo resta sempre
+   * **Strumenti**: potenzi di poco gli utensili che possiedi. Un utensile al massimo resta sempre
      più lento di quello successivo, quindi comprare l'attrezzo nuovo conviene sempre.
 5. Al **Chiosco attrezzi** compri ed equipaggi utensili: guanti, cesoie, raccoglitore rapido,
    aspiracotone (cambiano velocità, resa, raggio, capienza, numero di piante per ciclo e animazione).
    Il raccoglitore lavora 3 piante insieme e l'aspiracotone 6: servono per le aree grandi.
 6. Il cotone raccolto **si accumula**: il cartello di ogni cancello mostra quanto ne hai raccolto
    rispetto alla quota (70% del cotone delle aree già aperte). Raggiunta la quota, premi **E** al cancello.
-7. In basso a sinistra vedi la **percentuale di cotone raccolto** su tutti i campi (635.000 batuffoli:
-   2.000 piante nell'Area 1, 15.000 nella 2, 40.000 nella 3 e 70.000 nella 4).
-8. Con **M** apri la mappa: vedi le aree, i loro nomi, quali sono ancora chiuse (lucchetto) e dove sei.
+7. In basso a sinistra vedi la **percentuale di cotone raccolto** su tutti i campi (949.500 batuffoli:
+   1.800 piante nell'Area 1, 13.500 nella 2, 36.000 nella 3, 63.000 nella 4 e 75.600 nella 5).
+8. Nella scheda **Mappa** del menu TAB vedi la mappa orizzontale con le aree, i loro nomi, quali sono
+   ancora chiuse (lucchetto) e dove sei; a destra l'elenco delle aree con il progresso e i bonus globali.
+
+## Novità v0.7
+
+* **Cielo di giorno** azzurro con **nuvole soffici come zucchero filato** (niente più sfere);
+  il menu iniziale resta al tramonto, con un'inquadratura più larga.
+* **Cinque aree**: 1.800 / 13.500 / 36.000 / 63.000 piante (−10%) e la nuova **Area 5 "Colle dei Venti"**
+  con 75.600 piante (+20% rispetto all'Area 4). Solo **due cancelli sulla piazza** (Aree 1 e 3):
+  le altre si raggiungono da un'area all'altra (1 → 2, 3 → 4 → 5).
+* Il cotone è **diviso in sezioni** da corridoi d'erba con **alberi con rami e foglie**, cespugli,
+  fiori e sassi, anche dentro le aree.
+* Oggetti **più spessi e meno geometrici**: staccionate con pali e traverse tonde, legno dei chioschi,
+  fusti e rami delle piante di cotone.
+* **Menu TAB** a forma di quaderno di pergamena con tre schede: **Giocatore** e **Strumenti** (una riga di
+  cerchi per livello e pannello di dettaglio con Acquista / Indietro) e **Mappa** (orizzontale, con elenco
+  delle aree e bonus globali). Il tasto **M** non c'è più.
+* **Menu di pausa e menu principale orizzontali**.
+* Impostazioni: nuova **Dimensione interfaccia** (75–140%, scheda Schermo) e barra delle schede su un
+  rettangolo pieno.
 
 ## Novità v0.6
 
@@ -92,8 +111,8 @@ L'elenco dei comandi è anche nelle Impostazioni, scheda **Comandi**.
 
 ## Grafica
 
-Il gioco è **sempre al tramonto** (dalla v0.5): sole rosso basso sopra le montagne, luce calda,
-lampioni e finestre già accesi. Colori accesi e saturi, puntatore del mouse in stile cartoon.
+Dalla v0.7 il gioco è **di giorno** (metà mattina): cielo azzurro, nuvole di zucchero filato, sole alto.
+Il menu iniziale resta al tramonto. Colori accesi e saturi, puntatore del mouse in stile cartoon.
 Al centro della piazza (ora molto più grande, con mattoni di colori diversi che sporgono appena)
 c'è una **grande quercia** con migliaia di foglie che ondeggiano. Erba alta ovunque, anche tra le
 piante. Staccionate con traverse, croci e chiodi; pozzo rotondo in pietra; chioschi con scandole,

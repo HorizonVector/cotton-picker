@@ -8,6 +8,8 @@ import { createSkyDome, createClouds, updateSkyDome, SKY_HORIZON } from './Sky.j
 import { DayCycle } from './DayCycle.js';
 import { bakeGround, bakeHeightTexture, groundGeometry, createLandscape, createTrees, createRocks } from './Terrain.js';
 import { Grass } from './Grass.js';
+import { Decor } from './Decor.js';
+import { windUniform } from './Vegetation.js';
 import { Countryside } from './Countryside.js';
 import { Buildings, KIOSK_POS, SELL_POS, INTERACT_DISTANCE } from './Buildings.js';
 
@@ -21,7 +23,7 @@ export class World {
 
     this.sky = createSkyDome();
     this.scene.add(this.sky);
-    this.clouds = createClouds(30);
+    this.clouds = createClouds(26);
     this.scene.add(this.clouds);
 
     this._buildLights();
@@ -37,9 +39,10 @@ export class World {
     this.landscape = land.group;
     this.water = land.water;
     this.scene.add(this.landscape);
-    const trees = createTrees(380);
+    const trees = createTrees(300);
     this.trees = trees;
-    this.scene.add(...trees.meshes);
+    this.scene.add(trees.group);
+    this.decor = new Decor(this.scene);
     this.rocks = createRocks(46);
     this.scene.add(this.rocks);
     this.countryside = new Countryside(this.scene);
@@ -47,7 +50,7 @@ export class World {
     this.grass = new Grass(this.scene, 160000);
     this.grass.setHeight(bakeHeightTexture());
     this.buildings = new Buildings(this.scene);
-    this.colliders = this.buildings.colliders;
+    this.colliders = [...this.buildings.colliders, ...this.decor.colliders];
     this.groundSize = 0;
     this.envMap = null;
   }
@@ -111,7 +114,7 @@ export class World {
     this.scene.environment = p.envMap ? this.envMap : null;
     this.scene.environmentIntensity = 0.55;
     this.setTime(this.cycle.t);
-    this.trees.trunkMesh.count = this.trees.crownMesh.count = this.trees.leafMesh.count = Math.floor(this.trees.total * p.trees);
+    this.trees.setDensity(p.trees);
     this.clouds.count = Math.floor(this.clouds.userData.total * p.clouds);
     this.grass.setQuality(p);
     this.buildings.setQuality(p);
@@ -143,17 +146,19 @@ export class World {
     this.scene.environmentIntensity = 0.55 * (0.2 + 0.8 * c.daylight);
     this.fill.intensity = 0.6 * (0.3 + 0.7 * c.daylight);
     this.clouds.material.color.copy(c.cloud);
-    // Al tramonto lampioni e finestre sono già accesi: luce calda e accogliente.
-    this.buildings.setNight(Math.max(c.night, 0.5));
-    this.countryside.setNight(Math.max(c.night, 0.6));
+    // Di giorno lampioni e finestre restano spenti.
+    this.buildings.setNight(c.night);
+    this.countryside.setNight(c.night);
     this.water.material.emissive?.setRGB(0, 0, 0);
   }
 
   update(dt, time, camera, playerPos) {
-    this.clouds.rotation.y += dt * 0.004;
+    this.clouds.material.uniforms.uRot.value += dt * 0.004;
+    this.clouds.material.uniforms.uSunDir.value.copy(this.cycle.sunDir);
     this.sky.position.copy(camera.position);
     this.grass.update(time, camera.position, playerPos);
     this.buildings.update(dt, time, playerPos || camera.position);
+    windUniform.value = time;
     this.countryside.update(dt);
     if (this.water) this.water.material.color.setHSL(0.56, 0.72, 0.5 + Math.sin(time * 0.8) * 0.015);
   }

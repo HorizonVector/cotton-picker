@@ -154,10 +154,11 @@ export function toolUpgradeCost(tool, level) {
  */
 export const HUB_HALF = 19; // v0.5: piazza molto più grande, con la grande quercia al centro
 export const AREA_DEFS = [
-  { id: 1, name: 'Campo del Nonno', plants: 2000, stock: 5 },
-  { id: 2, name: 'Valle Bianca', plants: 15000, stock: 5 },
-  { id: 3, name: 'Piana del Sole', plants: 40000, stock: 5 },
-  { id: 4, name: 'Distesa Infinita', plants: 70000, stock: 5 },
+  { id: 1, name: 'Campo del Nonno', plants: 1800, stock: 5 },
+  { id: 2, name: 'Valle Bianca', plants: 13500, stock: 5 },
+  { id: 3, name: 'Piana del Sole', plants: 36000, stock: 5 },
+  { id: 4, name: 'Distesa Infinita', plants: 63000, stock: 5 },
+  { id: 5, name: 'Colle dei Venti', plants: 75600, stock: 5 }, // v0.7: +20% rispetto all'Area 4
 ];
 export const UNLOCK_RATIO = 0.7;
 

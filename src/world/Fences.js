@@ -14,7 +14,7 @@ import { AREAS } from '../config/balance.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { makeSignTexture, makePlanksTexture } from './textures.js';
 import { mulberry32 } from '../logic/random.js';
-import { boundaryLines, fieldHeight, GATES, GATE_HALF, HUB } from '../logic/Territory.js';
+import { boundaryLines, fieldHeight, gates, gateBetween, GATE_HALF } from '../logic/Territory.js';
 
 const POST_STEP = 2.3;
 const GAP = GATE_HALF + 0.15;
@@ -64,16 +64,16 @@ export class Fences {
     // ---- Tracciato: polilinee dei confini, spezzate nei varchi dei cancelli ----
     const segments = [];
     for (const line of boundaryLines()) {
-      const gate = line.a === HUB ? GATES[line.b] : null;
+      const gate = gateBetween(line.a, line.b);
       if (!gate) { segments.push(line.pts); continue; }
       // Il tratto si interrompe nel varco e riprende dall'altro palo del cancello.
-      const gatePost = (sgn) => [gate.x + gate.nz * sgn * GAP, gate.z - gate.nx * sgn * GAP];
+      const gatePost = (sgn) => [gate.x + gate.tx * sgn * GAP, gate.z + gate.tz * sgn * GAP];
       let cur = [];
       let inGap = false;
       for (const p of line.pts) {
-        const along = (p[0] - gate.x) * gate.nz - (p[1] - gate.z) * gate.nx;
+        const along = (p[0] - gate.x) * gate.tx + (p[1] - gate.z) * gate.tz;
         const across = (p[0] - gate.x) * gate.nx + (p[1] - gate.z) * gate.nz;
-        const gap = Math.abs(across) < 0.6 && Math.abs(along) < GAP;
+        const gap = Math.abs(across) < 1.2 && Math.abs(along) < GAP;
         if (gap && !inGap) {
           if (cur.length) cur.push(gatePost(Math.sign(along) || 1));
           if (cur.length > 1) segments.push(cur);
@@ -108,13 +108,14 @@ export class Fences {
 
     // Pali (instanced): leggere differenze di altezza e rotazione, come una
     // staccionata vera; cappello a piramide e un anello di ferro.
-    const postGeo = new RoundedBoxGeometry(0.18, 1.4, 0.18, 1, 0.025);
+    const postGeo = new RoundedBoxGeometry(0.3, 1.4, 0.3, 1, 0.06);
     postGeo.translate(0, 0.7, 0);
-    const capGeo = new THREE.ConeGeometry(0.16, 0.18, 4);
+    const capGeo = new THREE.ConeGeometry(0.25, 0.22, 4);
     capGeo.rotateY(Math.PI / 4);
-    const bandGeo = new THREE.BoxGeometry(0.2, 0.04, 0.2);
-    const railGeo = new THREE.BoxGeometry(1, 0.11, 0.045);
-    const nailGeo = new THREE.CylinderGeometry(0.012, 0.012, 0.012, 6).rotateX(Math.PI / 2);
+    const bandGeo = new THREE.BoxGeometry(0.32, 0.06, 0.32);
+    // Traversa tonda e spessa ma leggera: prisma a 8 lati schiacciato (20 triangoli + tappi).
+    const railGeo = new THREE.CylinderGeometry(0.5, 0.5, 1, 8, 1).rotateZ(Math.PI / 2).scale(1, 0.17, 0.085);
+    const nailGeo = new THREE.CylinderGeometry(0.02, 0.02, 0.02, 6).rotateX(Math.PI / 2);
     const postList = [...posts.values()];
     const postMesh = new THREE.InstancedMesh(postGeo, wood, postList.length);
     const capMesh = new THREE.InstancedMesh(capGeo, darkWood, postList.length);
@@ -145,13 +146,13 @@ export class Fences {
       if (len < 0.3) continue;
       dir.divideScalar(len);
       const base = new THREE.Quaternion().setFromUnitVectors(X, dir);
-      out.set(-dir.z, 0, dir.x).normalize().multiplyScalar(0.11);
+      out.set(-dir.z, 0, dir.x).normalize().multiplyScalar(0.19);
       mid.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
       for (const y of [0.38, 0.78, 1.15]) {
         q.copy(base).multiply(q2.setFromAxisAngle(Z, (rng() - 0.5) * 0.035));
         railMesh.setMatrixAt(r++, mtx.compose(p.copy(mid).add(out).setY(mid.y + y + (rng() - 0.5) * 0.03), q, sc.set(len + 0.12, 1, 1)));
         for (const sgn of [-1, 1]) {
-          p.copy(mid).addScaledVector(dir, (sgn * len) / 2).addScaledVector(out, 1.45);
+          p.copy(mid).addScaledVector(dir, (sgn * len) / 2).addScaledVector(out, 1.25);
           p.y += y;
           nailMesh.setMatrixAt(ni++, mtx.compose(p, base, sc.set(1, 1, 1)));
         }
@@ -159,7 +160,7 @@ export class Fences {
       const diag = Math.hypot(len, 0.77), ang = Math.atan2(0.77, len);
       for (const sgn of [-1, 1]) {
         q.copy(base).multiply(q2.setFromAxisAngle(Z, sgn * ang));
-        braceMesh.setMatrixAt(bi++, mtx.compose(p.copy(mid).addScaledVector(out, -0.6).setY(mid.y + 0.77), q, sc.set(diag, 0.8, 0.8)));
+        braceMesh.setMatrixAt(bi++, mtx.compose(p.copy(mid).addScaledVector(out, -0.45).setY(mid.y + 0.77), q, sc.set(diag, 0.8, 0.8)));
       }
     }
     railMesh.count = r; braceMesh.count = bi; nailMesh.count = ni;
@@ -168,7 +169,7 @@ export class Fences {
     scene.add(this.group);
 
     // ---- Un cancello per area, sul lato della piazza ----
-    this.gates = GATES.map((g) => this._buildGate(g));
+    this.gates = gates().map((g) => this._buildGate(g));
   }
 
   _buildGate(g) {
@@ -187,10 +188,10 @@ export class Fences {
       signTex = makeSignTexture([{ text: `AREA 1 · ${area.name.toUpperCase()}`, size: 46 }, { text: 'Benvenuto! Si comincia da qui', size: 30, weight: 'normal' }]);
     }
     const signMat = new THREE.MeshStandardMaterial({ map: signTex, emissive: 0x222222, emissiveMap: signTex });
-    const plankGeo = new RoundedBoxGeometry(GATE_HALF / 6 - 0.025, 1.3, 0.07, 1, 0.015);
-    const doorRailGeo = new RoundedBoxGeometry(GATE_HALF - 0.05, 0.13, 0.05, 1, 0.015);
+    const plankGeo = new RoundedBoxGeometry(GATE_HALF / 6 - 0.025, 1.3, 0.1, 2, 0.025);
+    const doorRailGeo = new RoundedBoxGeometry(GATE_HALF - 0.05, 0.18, 0.08, 2, 0.025);
     const hingeGeo = new THREE.BoxGeometry(GATE_HALF * 0.3, 0.07, 0.02);
-    const gatePostGeo = new RoundedBoxGeometry(0.32, 3.4, 0.32, 2, 0.04);
+    const gatePostGeo = new RoundedBoxGeometry(0.42, 3.4, 0.42, 2, 0.07);
     const gateCapGeo = new THREE.ConeGeometry(0.28, 0.32, 4).rotateY(Math.PI / 4);
     const doors = [];
     const pivot = new THREE.Group();
@@ -225,7 +226,7 @@ export class Fences {
         door.add(hg);
       }
       hinge.add(door);
-      const brace = new THREE.Mesh(new THREE.BoxGeometry(GATE_HALF * 1.05, 0.08, 0.1), wood);
+      const brace = new THREE.Mesh(new RoundedBoxGeometry(GATE_HALF * 1.05, 0.13, 0.12, 2, 0.03), wood);
       brace.position.set(-sx * GATE_HALF / 2, 0.8, 0.02);
       brace.rotation.z = sx * 0.42;
       hinge.add(brace);
@@ -233,7 +234,7 @@ export class Fences {
       pivot.add(hinge);
       doors.push(hinge);
     }
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(GATE_HALF * 2 + 0.7, 0.18, 0.18), wood);
+    const beam = new THREE.Mesh(new RoundedBoxGeometry(GATE_HALF * 2 + 0.8, 0.28, 0.28, 2, 0.05), wood);
     beam.position.y = 3.3;
     beam.castShadow = true;
     pivot.add(beam);

@@ -19,7 +19,7 @@ export const TREE_RING_R = 3.3;       // raggio esterno dell'anello con panchina
 // ---------------------------------------------------------------------------
 // Texture
 // ---------------------------------------------------------------------------
-function barkTexture() {
+export function barkTexture() {
   const c = document.createElement('canvas');
   c.width = 512; c.height = 1024;
   const g = c.getContext('2d');
@@ -101,7 +101,7 @@ function leafTexture() {
 // Geometria dei rami
 // ---------------------------------------------------------------------------
 /** Tubo affusolato lungo una curva, con UV per la corteccia e "nodosità". */
-function branchTube(points, segs, radial, r0, r1, rng, vScale = 0.35) {
+export function branchTube(points, segs, radial, r0, r1, rng, vScale = 0.35) {
   const curve = new THREE.CatmullRomCurve3(points, false, 'centripetal');
   const frames = curve.computeFrenetFrames(segs, false);
   const len = curve.getLength();
@@ -137,7 +137,7 @@ function branchTube(points, segs, radial, r0, r1, rng, vScale = 0.35) {
 }
 
 /** Punti di un ramo da `start` in direzione `dir`, leggermente arcuato e nodoso. */
-function branchPoints(start, dir, length, rng, droop = 0.15) {
+export function branchPoints(start, dir, length, rng, droop = 0.15) {
   const pts = [start.clone()];
   const d = dir.clone().normalize();
   const side = new THREE.Vector3(rng() - 0.5, 0, rng() - 0.5).multiplyScalar(0.5);

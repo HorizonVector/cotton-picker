@@ -47,32 +47,35 @@ Le transizioni permesse sono elencate in `core/StateMachine.js`; le altre vengon
 
 ## Mondo, aree e cancelli
 
-* **Territorio a zone** (v0.6, `logic/Territory.js`): un'unica macchia dal contorno irregolare
-  attorno alla piazza (quadrata, 38 m di lato), divisa in 4 zone confinanti con confini curvi:
-  Area 1 piccola e tondeggiante a sud, Area 2 a est, Area 3 a nord, Area 4 a ovest che gira fin
-  dietro l'Area 1. I confini nascono dall'angolo polare deformato da un rumore liscio; il bordo
-  esterno ha un raggio diverso per zona con gobbe e rientranze. Una griglia di 0,5 m (zona di ogni
-  cella + distanza dal confine) serve a piante, movimento, staccionate, mappa e texture del terreno.
-* **Un solo cancello per area**, sul lato della piazza. Le staccionate seguono tutti i confini
-  (`boundaryLines()`: polilinee estratte dalla griglia e ammorbidite) e salgono e scendono con le
-  colline. `canStand()` blocca il passaggio tra zone diverse tranne nel varco di un cancello aperto.
+* **Territorio a zone** (v0.6–v0.7, `logic/Territory.js`): un'unica macchia dal contorno irregolare
+  attorno alla piazza (quadrata, 38 m di lato), divisa in **5 zone** confinanti con confini curvi
+  (settori polari con l'angolo deformato da un rumore liscio, più una "tasca" tonda a sud per
+  l'Area 1 e una zona interna per l'Area 2). Una griglia di 0,5 m (zona di ogni cella, distanza dal
+  confine, corridoi) serve a piante, movimento, staccionate, mappa e texture del terreno.
+* **Cancelli a catena** (v0.7, `GATE_SPECS`): solo due sulla piazza (Area 1 e Area 3); gli altri sono
+  tra un'area e l'altra (1 → 2, 3 → 4 → 5). Le staccionate seguono tutti i confini (`boundaryLines()`)
+  e salgono e scendono con le colline; il terreno si appiana attorno ai cancelli interni.
+  `canStand()` blocca il passaggio tra zone diverse tranne nel varco di un cancello aperto (`gateBetween`).
+* **Sezioni** (v0.7): corridoi d'erba larghi ~5 m sui bordi di un diagramma di Voronoi (celle di 64 m,
+  62% dei lati tenuti, tracciato ondulato) dividono il cotone; `decor()` ci mette alberi, cespugli,
+  fiori e sassi in modo deterministico (gli alberi bloccano il passaggio con un collisore).
 * **Colline** (`fieldHeight`): piazza piana, poi il terreno sale e scende di qualche metro
-  (−6…+10 m, mai ripido). Terreno di gioco 480×480 m a griglia di 2 m; l'erba legge le altezze da
-  una texture; piante, staccionate e giocatore seguono la stessa funzione.
-  Oltre: campagna coltivata con fattorie, colline, montagne e lago.
+  (mai ripido). L'erba legge le altezze da una texture; piante, staccionate e giocatore seguono
+  la stessa funzione. Oltre: campagna coltivata con fattorie, colline, montagne e lago.
 * Piante **sparse in modo naturale**: trama a nido d'ape ruotata e "scossa" a caso, con il passo
-  adattato a ogni zona perché le piante siano esattamente 2.000 / 15.000 / 40.000 / 70.000,
-  5 batuffoli ciascuna (635.000 batuffoli in tutto). Una griglia spaziale (celle di 4 m) trova
+  adattato a ogni zona perché le piante siano esattamente 1.800 / 13.500 / 36.000 / 63.000 / 75.600,
+  5 batuffoli ciascuna (949.500 batuffoli in tutto), fuori dai corridoi e lontano da staccionate e cancelli. Una griglia spaziale (celle di 4 m) trova
   in tempo costante le piante vicine al giocatore.
 * Ogni pianta ha `stock` batuffoli; il cotone **non ricresce**: a 0 la pianta sparisce con un'animazione.
 * **Criterio di sblocco**: il cotone raccolto si accumula (anche se poi lo vendi). Il cancello
   dell'area N+1 si apre quando il cotone raccolto raggiunge il **70%** di tutto il cotone delle aree 1..N
-  (7.000 → Area 2, 59.500 → Area 3, 199.500 → Area 4). Il progresso è scritto sul cartello del cancello.
+  (6.300 → Area 2, 53.550 → Area 3, 179.550 → Area 4, 400.050 → Area 5). Il progresso è scritto sul cartello del cancello.
 * Ogni batuffolo vale **0,25 $** (più l'eventuale bonus vendita); i soldi hanno i centesimi.
 * Raccolta: 2,5 s per batuffolo a mani nude; upgrade e utensili lo riducono (Mani svelte −20% max,
   utensili fino a ×2,5) e gli utensili migliori lavorano più piante insieme (3 e 6).
-* **Tramonto fisso** (v0.5, `SUNSET_TIME` in `logic/DayTime.js`): il ciclo giorno/notte resta nel
-  codice (`world/DayCycle.js`) ma il gioco è sempre al tramonto; l'ora salvata viene ignorata. Cielo, sole/luna/stelle, luci, nebbia, nuvole,
+* **Ora fissa di giorno** (v0.7, `GAME_TIME` in `logic/DayTime.js`; prima era il tramonto): il ciclo
+  giorno/notte resta nel codice (`world/DayCycle.js`) ma il gioco è sempre a metà mattina; l'ora salvata viene ignorata.
+  Nuvole "di zucchero filato": centinaia di batuffoli morbidi sempre rivolti alla camera (`createClouds` in `world/Sky.js`). Cielo, sole/luna/stelle, luci, nebbia, nuvole,
   lampioni e finestre delle fattorie seguono l'ora.
 
 ## Grafica e prestazioni
@@ -105,3 +108,13 @@ si rigenerano dal **seme** del campo.
 Casi limite gestiti: slot occupato (conferma di sovrascrittura), slot corrotto,
 salvataggio di versione futura, `localStorage` pieno o non disponibile,
 uscita con modifiche non salvate (dialog + avviso del browser alla chiusura).
+
+
+## Interfaccia (v0.7)
+
+* **Menu TAB** (`ui/SkillMenu.js`): quaderno di pergamena con schede Giocatore / Strumenti / Mappa
+  (Q / E, ↑ ↓, Invio). La mappa (`ui/MapScreen.js`, classe `MapView`) è orizzontale in stile carta
+  antica, disegnata dalla griglia delle zone; il fondo resta in cache. Lo stato `Map` e il tasto M non ci sono più.
+* **Dimensione interfaccia** (`uiScale` 0,75–1,4 in `logic/Settings.js`): variabile CSS `--ui-scale`
+  applicata con `zoom` a pannelli e HUD; le misure legate allo schermo sono divise per la scala.
+* Menu di pausa e principale orizzontali; barra delle schede delle impostazioni su un rettangolo pieno.

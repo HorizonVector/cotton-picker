@@ -13,7 +13,7 @@
  * Tutto è deterministico dal seme: il salvataggio memorizza solo seme + stock.
  */
 import { AREAS } from '../config/balance.js';
-import { territory, zoneIdAt, fieldHeight, GATES, TERRITORY_HALF } from './Territory.js';
+import { territory, zoneIdAt, fieldHeight, gates, TERRITORY_HALF } from './Territory.js';
 import { mulberry32 } from './random.js';
 import { makeNoise } from './noise.js';
 
@@ -28,7 +28,8 @@ export const GRID_CELL = 4;        // lato (m) delle celle della griglia spazial
 export function generatePlantPositions(areaIndex, seed) {
   const area = AREAS[areaIndex];
   const t = territory();
-  const gate = GATES[areaIndex];
+  // Spazio libero attorno ai cancelli dell'area (quello d'ingresso e quelli verso le aree successive).
+  const myGates = gates().filter((g) => g.area === areaIndex || g.from === areaIndex);
   // Rotazione della "trama" diversa per area: niente file allineate agli assi.
   const rot = 0.35 + areaIndex * 0.9;
   const cr = Math.cos(rot), sr = Math.sin(rot);
@@ -37,7 +38,7 @@ export function generatePlantPositions(areaIndex, seed) {
     const i = Math.floor((x + t.half) / t.cell), j = Math.floor((z + t.half) / t.cell);
     if (i < 0 || j < 0 || i >= t.n || j >= t.n) return false;
     const k = j * t.n + i;
-    return t.ids[k] === areaIndex && t.dist[k] >= EDGE_MARGIN && Math.hypot(x - gate.x, z - gate.z) > GATE_CLEAR;
+    return t.ids[k] === areaIndex && !t.lane[k] && t.dist[k] >= EDGE_MARGIN && myGates.every((g) => Math.hypot(x - g.x, z - g.z) > GATE_CLEAR);
   };
   const cells = (s) => {
     const rng = mulberry32((seed ^ Math.imul(areaIndex + 1, 0x9e3779b1)) >>> 0);
@@ -56,7 +57,7 @@ export function generatePlantPositions(areaIndex, seed) {
   };
   // Il passo della trama si adatta all'area, così le piante sono esattamente
   // `area.plants` e riempiono tutta la zona in modo uniforme.
-  const zoneArea = t.zones[areaIndex].area;
+  const zoneArea = t.zones[areaIndex].plantArea;
   let s = Math.sqrt((zoneArea * 0.95) / area.plants / 0.866);
   let cand = cells(s);
   for (let it = 0; it < 8 && (cand.length < area.plants || cand.length > area.plants * 1.004); it++) {

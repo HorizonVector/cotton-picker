@@ -91,50 +91,115 @@ export function updateSkyDome(dome, cycle) {
   u.uGlow.value = cycle.sunGlow;
 }
 
-/** Nuvole: ogni nuvola è un gruppo di sfere unite, base piatta, istanziate. */
+/** Texture di un "batuffolo" morbido: tanti cerchi sfumati con bordo irregolare. */
+function puffTexture() {
+  const S = 256;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+  const rng = mulberry32(77);
+  for (let i = 0; i < 46; i++) {
+    const a = rng() * Math.PI * 2, d = Math.pow(rng(), 0.8) * S * 0.25;
+    const x = S / 2 + Math.cos(a) * d, y = S / 2 + Math.sin(a) * d * 0.85;
+    const r = S * (0.1 + rng() * 0.14);
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, 'rgba(255,255,255,0.75)');
+    gr.addColorStop(0.6, 'rgba(255,255,255,0.45)');
+    gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr;
+    g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.NoColorSpace;
+  return t;
+}
+
+/**
+ * Nuvole "di zucchero filato" (v0.7): ogni nuvola è un ammasso di decine di
+ * batuffoli morbidi sempre rivolti alla camera, bianchissimi in alto e appena
+ * azzurro-rosati sotto, più luminosi dal lato del sole. Niente sfere.
+ * `count` nuvole; i batuffoli sono istanze ordinate per nuvola.
+ */
 export function createClouds(count = 24, seed = 3) {
   const rng = mulberry32(seed);
-  const parts = [];
-  const blobs = 9;
-  for (let i = 0; i < blobs; i++) {
-    const r = 10 + rng() * 9;
-    const g = new THREE.IcosahedronGeometry(r, 3);
-    const x = (i - blobs / 2) * 9 + (rng() - 0.5) * 6;
-    const y = Math.sin((i / (blobs - 1)) * Math.PI) * 9 + rng() * 4;
-    g.translate(x, y, (rng() - 0.5) * 12);
-    parts.push(g);
-  }
-  // Vertici uniti → normali morbide: nuvole lisce, senza sfaccettature.
-  const geo = mergeGeometries(parts.map((g) => { g.deleteAttribute('uv'); g.deleteAttribute('normal'); return mergeVertices(g); }));
-  // Base appiattita come i cumuli veri.
-  const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) if (pos.getY(i) < -2) pos.setY(i, -2 + (pos.getY(i) + 2) * 0.25);
-  geo.computeVertexNormals();
-  // Ombreggiatura "dipinta": bianco sopra, grigio-azzurro sotto (niente riflessi verdi dal suolo).
-  const nrm = geo.attributes.normal;
-  const col = [];
-  const top = new THREE.Color(0xffffff), bottom = new THREE.Color(0xb9c9de), c = new THREE.Color();
-  for (let i = 0; i < nrm.count; i++) {
-    const t = THREE.MathUtils.smoothstep(nrm.getY(i), -0.4, 0.7);
-    c.copy(bottom).lerp(top, t);
-    col.push(c.r, c.g, c.b);
-  }
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  const mat = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false });
-  const mesh = new THREE.InstancedMesh(geo, mat, count);
-  const m = new THREE.Matrix4();
+  const centers = [], sizes = [], shades = [], tints = [];
   for (let i = 0; i < count; i++) {
     const ang = rng() * Math.PI * 2;
-    const dist = 380 + rng() * 650;
-    const s = 0.7 + rng() * 1.3;
-    m.compose(
-      new THREE.Vector3(Math.cos(ang) * dist, 150 + rng() * 140, Math.sin(ang) * dist),
-      new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rng() * Math.PI),
-      new THREE.Vector3(s, s * (0.75 + rng() * 0.3), s),
-    );
-    mesh.setMatrixAt(i, m);
+    const dist = 320 + rng() * 620;
+    const cx = Math.cos(ang) * dist, cz = Math.sin(ang) * dist, cy = 150 + rng() * 130;
+    const W = 120 + rng() * 140, H = 45 + rng() * 40;
+    const rot = rng() * Math.PI;
+    // Qualche nuvola appena rosata, altre appena azzurrine: zucchero filato.
+    const tint = rng() < 0.35 ? [1.0, 0.93, 0.97] : rng() < 0.5 ? [0.95, 0.97, 1.0] : [1, 1, 1];
+    const puffs = 50 + Math.floor(rng() * 30);
+    for (let k = 0; k < puffs; k++) {
+      // Distribuzione a cumulo: base larga e piatta, cupole in alto al centro.
+      const u = (rng() * 2 - 1), v = (rng() * 2 - 1) * 0.55;
+      const along = u * W * 0.5, across = v * W * 0.35;
+      const dome = Math.cos(u * Math.PI * 0.5) * (0.5 + 0.5 * Math.cos(v * Math.PI * 0.5));
+      const y = rng() * H * dome;
+      const x = cx + Math.cos(rot) * along - Math.sin(rot) * across;
+      const z = cz + Math.sin(rot) * along + Math.cos(rot) * across;
+      centers.push(x, cy + y, z);
+      sizes.push((30 + rng() * 30) * (0.7 + dome * 0.6));
+      shades.push(Math.min(1, y / H + 0.15));
+      tints.push(...tint);
+    }
   }
+  const quad = new THREE.PlaneGeometry(1, 1);
+  const geo = new THREE.InstancedBufferGeometry();
+  geo.index = quad.index;
+  geo.setAttribute('position', quad.attributes.position);
+  geo.setAttribute('uv', quad.attributes.uv);
+  geo.setAttribute('aCenter', new THREE.InstancedBufferAttribute(new Float32Array(centers), 3));
+  geo.setAttribute('aSize', new THREE.InstancedBufferAttribute(new Float32Array(sizes), 1));
+  geo.setAttribute('aShade', new THREE.InstancedBufferAttribute(new Float32Array(shades), 1));
+  geo.setAttribute('aTint', new THREE.InstancedBufferAttribute(new Float32Array(tints), 3));
+  geo.instanceCount = sizes.length;
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    fog: false,
+    uniforms: {
+      uMap: { value: puffTexture() },
+      uColor: { value: new THREE.Color(0xffffff) },
+      uSunDir: { value: SUN_DIR.clone() },
+      uRot: { value: 0 },
+    },
+    vertexShader: /* glsl */ `
+      attribute vec3 aCenter; attribute float aSize; attribute float aShade; attribute vec3 aTint;
+      uniform float uRot; uniform vec3 uSunDir;
+      varying vec2 vUv; varying float vShade; varying vec3 vTint; varying float vSun;
+      void main() {
+        float c = cos(uRot), s = sin(uRot);
+        vec3 ctr = vec3(c * aCenter.x - s * aCenter.z, aCenter.y, s * aCenter.x + c * aCenter.z);
+        vec4 mv = modelViewMatrix * vec4(ctr, 1.0);
+        mv.xy += position.xy * aSize;           // sempre rivolto alla camera
+        gl_Position = projectionMatrix * mv;
+        vUv = uv; vShade = aShade; vTint = aTint;
+        vSun = max(dot(normalize(ctr), normalize(vec3(uSunDir.x, 0.0, uSunDir.z))), 0.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D uMap; uniform vec3 uColor;
+      varying vec2 vUv; varying float vShade; varying vec3 vTint; varying float vSun;
+      void main() {
+        float a = texture2D(uMap, vUv).a;
+        if (a < 0.01) discard;
+        // Bianco luminoso in alto, azzurro-lilla morbido alla base.
+        float k = clamp(vShade + (vUv.y - 0.5) * 0.5, 0.0, 1.0);
+        vec3 base = mix(vec3(0.74, 0.80, 0.93), vec3(1.0), smoothstep(0.05, 0.75, k));
+        base *= vTint * (0.96 + vSun * 0.06);
+        gl_FragColor = vec4(base * uColor, a);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false;
-  mesh.userData.total = count;
+  mesh.renderOrder = -5;
+  mesh.userData.total = sizes.length;
+  // Compatibilità con il resto del mondo (densità per qualità e colore).
+  Object.defineProperty(mesh, 'count', { get: () => geo.instanceCount, set: (v) => { geo.instanceCount = v; } });
+  mat.color = mat.uniforms.uColor.value;
   return mesh;
 }

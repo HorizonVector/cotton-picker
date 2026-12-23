@@ -12,17 +12,15 @@ export const GameState = Object.freeze({
   Paused: 'Paused',
   SkillTree: 'SkillTree',
   Shop: 'Shop',
-  Map: 'Map',
 });
 
 /** Transizioni consentite: da → [verso...] */
 export const TRANSITIONS = {
   [GameState.MainMenu]: [GameState.Playing],
-  [GameState.Playing]: [GameState.Paused, GameState.SkillTree, GameState.Shop, GameState.Map, GameState.MainMenu],
+  [GameState.Playing]: [GameState.Paused, GameState.SkillTree, GameState.Shop, GameState.MainMenu],
   [GameState.Paused]: [GameState.Playing, GameState.MainMenu],
   [GameState.SkillTree]: [GameState.Playing, GameState.Paused],
   [GameState.Shop]: [GameState.Playing, GameState.Paused],
-  [GameState.Map]: [GameState.Playing, GameState.Paused],
 };
 
 export class StateMachine {

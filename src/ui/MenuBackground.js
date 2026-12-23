@@ -67,9 +67,10 @@ export class MenuBackground {
     // Piante in primo piano (sinistra e destra, come una cornice) e qualcuna più indietro.
     this.plants = [];
     const add = (x, h, lean, scale) => this.plants.push({ x, h, lean, scale, seed: Math.floor(rng() * 1e9), phase: rng() * 6.28 });
-    add(0.05, 0.62, 0.1, 1.2); add(0.17, 0.5, -0.06, 1.0); add(-0.03, 0.48, 0.2, 1.05);
-    add(0.95, 0.64, -0.1, 1.2); add(0.83, 0.5, 0.06, 1.0); add(1.03, 0.46, -0.2, 1.05);
-    add(0.29, 0.3, 0.04, 0.7); add(0.72, 0.31, -0.04, 0.7);
+    // v0.7: inquadratura più larga ("dezoomata"): piante più piccole e spostate ai lati.
+    add(0.03, 0.44, 0.1, 1.2); add(0.12, 0.36, -0.06, 1.0); add(-0.03, 0.34, 0.2, 1.05);
+    add(0.97, 0.45, -0.1, 1.2); add(0.88, 0.36, 0.06, 1.0); add(1.03, 0.33, -0.2, 1.05);
+    add(0.22, 0.22, 0.04, 0.7); add(0.79, 0.23, -0.04, 0.7); add(0.31, 0.16, -0.03, 0.55); add(0.69, 0.17, 0.05, 0.55);
     this.plants.sort((a, b) => a.scale - b.scale); // prima i più lontani
     for (const p of this.plants) p.shape = this._plantShape(p);
     this.motes = Array.from({ length: 70 }, () => ({ x: rng(), y: 0.25 + rng() * 0.75, r: 0.6 + rng() * 1.8, s: 0.2 + rng() * 0.8, ph: rng() * 6.28 }));
@@ -176,8 +177,8 @@ export class MenuBackground {
       }
       return c;
     };
-    const far = mk(this.far, hz - H * 0.03, H * 0.2, '#8a5f8e', '#d0908a', 'rgba(255,190,150,0.7)');
-    const mid = mk(this.mid, hz + H * 0.03, H * 0.14, '#6a4262', '#9a6466', 'rgba(255,150,110,0.7)');
+    const far = mk(this.far, hz - H * 0.03, H * 0.15, '#8a5f8e', '#d0908a', 'rgba(255,190,150,0.7)');
+    const mid = mk(this.mid, hz + H * 0.03, H * 0.1, '#6a4262', '#9a6466', 'rgba(255,150,110,0.7)');
 
     // Colline: tre fasce ondulate con file di cotone che seguono il pendio.
     const hills = this._off(); const g = hills.getContext('2d');
@@ -233,7 +234,7 @@ export class MenuBackground {
     pg.addColorStop(0, 'rgba(255,170,110,0.35)'); pg.addColorStop(1, 'rgba(60,30,10,0.35)');
     g.fillStyle = pg; g.fill();
     const depths = [];
-    for (let d = 14; d >= 1.15; d /= 1.11) depths.push(d);
+    for (let d = 14; d >= 1.5; d /= 1.11) depths.push(d); // v0.7: niente file troppo vicine
     for (const d of depths) {
       const y = vy + (H * 0.42) / d;
       if (y < fieldTop - H * 0.02) continue;
@@ -309,7 +310,7 @@ export class MenuBackground {
     const { W, H } = this;
     const hz = this.horizon;
     const p = (t % CYCLE) / CYCLE;              // 0 → 1: avanzamento del tramonto
-    const sunR = H * 0.085;
+    const sunR = H * 0.066;
     const sunX = W * (0.74 - 0.03 * p);
     const sunY = lerp(hz - H * 0.34, hz + H * 0.02, smooth(p));
     const light = 0.35 + 0.65 * clamp01(1 - (sunY - (hz - H * 0.34)) / (H * 0.36)); // 1 = sole alto, 0 = tramontato

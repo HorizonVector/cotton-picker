@@ -12,6 +12,7 @@ import { AREAS, HUB_HALF } from '../config/balance.js';
 import { mulberry32 } from '../logic/random.js';
 import { makeNoise } from '../logic/noise.js';
 import { fieldHeight, zoneIdAt, edgeDistAt, OUTSIDE, TERRITORY_HALF } from '../logic/Territory.js';
+import { buildTree, instanceVegetation, foliageTint } from './Vegetation.js';
 
 export const GROUND_HALF = TERRITORY_HALF; // 240 m: contiene tutto il territorio
 export const LAKE = { x: -330, z: 210, r: 48, level: -0.6 };
@@ -208,9 +209,8 @@ export function farmlandWeight(x, z, y) {
 }
 
 /** Nebbia più leggera per il paesaggio lontano: le montagne restano leggibili. */
-export function softFog(material, k = 0.5) {
-  material.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace('#include <fog_fragment>', `
+export function applySoftFog(shader, k = 0.5) {
+  shader.fragmentShader = shader.fragmentShader.replace('#include <fog_fragment>', `
       #ifdef USE_FOG
         #ifdef FOG_EXP2
           float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth * ${k.toFixed(3)} );
@@ -219,7 +219,11 @@ export function softFog(material, k = 0.5) {
         #endif
         gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );
       #endif`);
-  };
+}
+
+/** Nebbia più leggera per il paesaggio lontano: le montagne restano leggibili. */
+export function softFog(material, k = 0.5) {
+  material.onBeforeCompile = (shader) => applySoftFog(shader, k);
   material.customProgramCacheKey = () => `softfog${k}`;
   return material;
 }
@@ -301,193 +305,12 @@ export function createLandscape() {
  * fatta di tanti ciuffi bitorzoluti; il colore varia per ciuffo e per "grappolo"
  * di foglie (macchie chiare dove batte la luce, scure all'interno).
  */
-/** Colore della chioma: verdi vivaci, e ogni tanto un albero autunnale arancio o rosso. */
-function treeTint(c, rng, autumn) {
-  const r = rng();
-  if (r < autumn * 0.45) return c.setHSL(0.06 + rng() * 0.03, 0.85, 0.55 + rng() * 0.1);  // arancio
-  if (r < autumn * 0.75) return c.setHSL(0.015 + rng() * 0.02, 0.8, 0.5 + rng() * 0.08); // rosso
-  if (r < autumn) return c.setHSL(0.12 + rng() * 0.03, 0.85, 0.58);                      // giallo
-  return c.setHSL(0.24 + rng() * 0.07, 0.62 + rng() * 0.15, 0.5 + rng() * 0.14);         // verdi
-}
-
-/** Texture 2×2 di ciuffi di foglie (chiari, la tinta arriva dal colore dell'albero). */
-function makeLeafClusterTexture() {
-  const S = 512, H = S / 2;
-  const c = document.createElement('canvas');
-  c.width = c.height = S;
-  const g = c.getContext('2d');
-  const rng = mulberry32(4242);
-  for (let cell = 0; cell < 4; cell++) {
-    const ox = (cell % 2) * H, oy = Math.floor(cell / 2) * H;
-    g.save();
-    g.beginPath();
-    g.rect(ox, oy, H, H);
-    g.clip();
-    const leaves = 120 + Math.floor(rng() * 30);
-    for (let i = 0; i < leaves; i++) {
-      // Le foglie si addensano al centro del ciuffo e diradano ai bordi.
-      const a = rng() * Math.PI * 2, d = Math.pow(rng(), 0.6) * H * 0.43;
-      const x = ox + H / 2 + Math.cos(a) * d, y = oy + H / 2 + Math.sin(a) * d;
-      const len = 16 + rng() * 14, wid = len * (0.42 + rng() * 0.12);
-      const rot = a + (rng() - 0.5) * 1.4;
-      const l = 175 + Math.floor(rng() * 80);
-      g.save();
-      g.translate(x, y);
-      g.rotate(rot);
-      g.fillStyle = `rgb(${l},${l},${Math.floor(l * 0.92)})`;
-      g.beginPath();
-      g.moveTo(-len * 0.5, 0);
-      g.quadraticCurveTo(0, -wid, len * 0.5, 0);
-      g.quadraticCurveTo(0, wid, -len * 0.5, 0);
-      g.fill();
-      g.strokeStyle = `rgba(60,60,50,0.35)`;
-      g.lineWidth = 1.2;
-      g.stroke();
-      g.strokeStyle = `rgba(255,255,240,0.35)`;
-      g.beginPath();
-      g.moveTo(-len * 0.45, 0);
-      g.lineTo(len * 0.4, 0);
-      g.stroke();
-      g.restore();
-    }
-    g.restore();
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  return tex;
-}
-
-/** Corteccia: striature verticali chiare e scure. */
-function makeBarkTexture() {
-  const c = document.createElement('canvas');
-  c.width = 64; c.height = 256;
-  const g = c.getContext('2d');
-  const rng = mulberry32(77);
-  g.fillStyle = '#9c8068';
-  g.fillRect(0, 0, 64, 256);
-  for (let i = 0; i < 60; i++) {
-    const x = rng() * 64, w = 1 + rng() * 3;
-    g.fillStyle = rng() < 0.6 ? 'rgba(60,40,28,0.45)' : 'rgba(210,190,160,0.3)';
-    g.fillRect(x, 0, w, 256);
-  }
-  for (let i = 0; i < 40; i++) {
-    g.fillStyle = 'rgba(50,34,24,0.4)';
-    g.fillRect(rng() * 64, rng() * 256, 6 + rng() * 10, 1.5);
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  return tex;
-}
-
-function treeGeometries(seed) {
+export function createTrees(maxCount = 360, seed = 5, hedgeCount = 260) {
   const rng = mulberry32(seed);
-  // Tronco + rami principali (cilindri affusolati inclinati, uniti).
-  const wood = [];
-  const trunk = new THREE.CylinderGeometry(0.26, 0.48, 3.0, 12, 4);
-  const tp = trunk.attributes.position;
-  for (let i = 0; i < tp.count; i++) { // radici svasate alla base
-    const y = tp.getY(i);
-    if (y < -1.2) { const k = 1 + (-1.2 - y) * 1.2; tp.setX(i, tp.getX(i) * k); tp.setZ(i, tp.getZ(i) * k); }
-  }
-  trunk.translate(0, 1.5, 0);
-  wood.push(trunk);
-  const limbs = [];
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * Math.PI * 2 + rng() * 0.5, tilt = 0.55 + rng() * 0.3, len = 2.2 + rng() * 0.8;
-    const b = new THREE.CylinderGeometry(0.09, 0.2, len, 7);
-    b.translate(0, len / 2, 0);
-    b.rotateZ(tilt); b.rotateY(a);
-    b.translate(0, 2.7, 0);
-    wood.push(b);
-    limbs.push([Math.cos(a) * Math.sin(tilt) * len * -1, 2.7 + Math.cos(tilt) * len, Math.sin(a) * Math.sin(tilt) * len]);
-  }
-  const trunkGeo = mergeGeometries(wood);
-  // Chioma: un nucleo scuro a ciuffi (niente "buchi") ricoperto da centinaia
-  // di ciuffi di foglie (carte con texture di foglie) che sporgono verso
-  // l'esterno, con normali "a sfera" per una luce morbida e voluminosa.
-  const centers = [[0, 5.3, 0, 2.1]];
-  for (const [x, y, z] of limbs) centers.push([x * 1.05, y + 0.6, z * 1.05, 1.5 + rng() * 0.5]);
-  for (let i = 0; i < 4; i++) {
-    const a = rng() * Math.PI * 2, r = 1.2 + rng() * 1.6;
-    centers.push([Math.cos(a) * r, 4.4 + rng() * 1.8, Math.sin(a) * r, 1.2 + rng() * 0.6]);
-  }
-  const blobs = [];
-  for (const [x, y, z, r] of centers) {
-    const ico = new THREE.IcosahedronGeometry(r * 0.74, 1);
-    ico.deleteAttribute('uv'); ico.deleteAttribute('normal');
-    const g = mergeVertices(ico);
-    const pa = g.attributes.position;
-    for (let i = 0; i < pa.count; i++) {
-      const v = new THREE.Vector3().fromBufferAttribute(pa, i);
-      v.multiplyScalar(0.9 + rng() * 0.2);
-      v.y *= 0.82;
-      pa.setXYZ(i, v.x + x, v.y + y, v.z + z);
-    }
-    blobs.push(g);
-  }
-  const crown = mergeGeometries(blobs);
-  const shade = (y, k) => {
-    const t = smooth(3.0, 7.2, y);
-    return (0.42 + t * 0.5) * k;
-  };
-  const col = [];
-  const cpos = crown.attributes.position;
-  for (let i = 0; i < cpos.count; i++) { const v = shade(cpos.getY(i), 0.42); col.push(v, v, v); }
-  crown.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  crown.computeVertexNormals();
-
-  // Carte di foglie sulla superficie dei ciuffi.
-  const lp = [], ln = [], luv = [], lc = [], li = [];
-  const n = new THREE.Vector3(), t1 = new THREE.Vector3(), t2 = new THREE.Vector3(), c = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
-  for (const [x, y, z, r] of centers) {
-    const cards = Math.round(22 + r * r * 8);
-    for (let k = 0; k < cards; k++) {
-      // Direzione a caso, più fitta in alto e ai lati che sotto.
-      n.set(rng() * 2 - 1, rng() * 1.6 - 0.45, rng() * 2 - 1).normalize();
-      c.set(x, y, z).addScaledVector(n, r * (0.62 + Math.sqrt(rng()) * 0.45));
-      c.y -= (c.y - y) * 0.18;
-      const size = 0.8 + rng() * 0.55;
-      // Il ciuffo è inclinato verso l'esterno e ruotato a caso nel suo piano.
-      t1.crossVectors(n, Math.abs(n.y) > 0.95 ? t2.set(1, 0, 0) : up).normalize();
-      t2.crossVectors(n, t1).normalize();
-      const spin = rng() * Math.PI * 2, cs = Math.cos(spin), sn = Math.sin(spin);
-      const ax = t1.clone().multiplyScalar(cs).addScaledVector(t2, sn).multiplyScalar(size);
-      const ay = t1.clone().multiplyScalar(-sn).addScaledVector(t2, cs).multiplyScalar(size);
-      // Leggera tinta per carta: luce più calda in alto, ombra sotto e dentro.
-      const depth = c.distanceTo(t2.set(x, y, z)) / r; // più dentro = più in ombra
-      const sh = shade(c.y, 0.95 + rng() * 0.25) * (0.7 + 0.3 * Math.max(0, n.y + 0.4)) * (0.6 + depth * 0.4);
-      const base = lp.length / 3;
-      const cell = Math.floor(rng() * 4), u0 = (cell % 2) * 0.5, v0 = Math.floor(cell / 2) * 0.5;
-      for (const [su, sv] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-        lp.push(c.x + ax.x * su + ay.x * sv, c.y + ax.y * su + ay.y * sv, c.z + ax.z * su + ay.z * sv);
-        // Normale sferica (dal centro della chioma), con un po' della normale del ciuffo.
-        const nx = (c.x + ax.x * su + ay.x * sv) - x * 0.6, ny = (c.y + ax.y * su + ay.y * sv) - (y + 0.4), nz = (c.z + ax.z * su + ay.z * sv) - z * 0.6;
-        const nl = Math.hypot(nx, ny, nz) || 1;
-        ln.push(nx / nl, ny / nl, nz / nl);
-        luv.push(u0 + (su + 1) * 0.25, v0 + (sv + 1) * 0.25);
-        lc.push(sh, sh, sh);
-      }
-      li.push(base, base + 1, base + 2, base, base + 2, base + 3);
-    }
-  }
-  const leaves = new THREE.BufferGeometry();
-  leaves.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3));
-  leaves.setAttribute('normal', new THREE.Float32BufferAttribute(ln, 3));
-  leaves.setAttribute('uv', new THREE.Float32BufferAttribute(luv, 2));
-  leaves.setAttribute('color', new THREE.Float32BufferAttribute(lc, 3));
-  leaves.setIndex(li);
-  return { trunk: trunkGeo, crown, leaves };
-}
-
-/**
- * Alberi: sparsi attorno al campo e in filari (siepi) lungo i bordi degli appezzamenti.
- */
-export function createTrees(maxCount = 360, seed = 5, hedgeCount = 320) {
-  const rng = mulberry32(seed);
-  const hedge = [];
-  for (let guard = 0; hedge.length < hedgeCount && guard < hedgeCount * 60; guard++) {
+  const items = [];
+  const tint = new THREE.Color();
+  // Filari lungo i bordi degli appezzamenti: alberi un po' più piccoli e scuri.
+  for (let guard = 0; items.length < hedgeCount && guard < hedgeCount * 60; guard++) {
     const ang = rng() * Math.PI * 2;
     const dist = GROUND_HALF + 20 + Math.sqrt(rng()) * 320;
     const x = Math.cos(ang) * dist, z = Math.sin(ang) * dist;
@@ -496,57 +319,34 @@ export function createTrees(maxCount = 360, seed = 5, hedgeCount = 320) {
     const border = Math.min(p.u, 1 - p.u, p.v, 1 - p.v);
     if (border > 0.025 || farmlandWeight(x, z, y) < 0.6) continue;
     if (Math.hypot(x - LAKE.x, z - LAKE.z) < LAKE.r * 1.4) continue;
-    hedge.push([x, y, z]);
-  }
-  maxCount += hedge.length;
-  const { trunk, crown, leaves } = treeGeometries(seed);
-  const trunkMesh = new THREE.InstancedMesh(trunk, softFog(new THREE.MeshStandardMaterial({ map: makeBarkTexture(), color: 0xd2ad88, roughness: 0.9 }), 0.6), maxCount);
-  const crownMesh = new THREE.InstancedMesh(crown, softFog(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), 0.6), maxCount);
-  const leafMesh = new THREE.InstancedMesh(leaves, softFog(new THREE.MeshStandardMaterial({
-    map: makeLeafClusterTexture(), vertexColors: true, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.8,
-  }), 0.6), maxCount);
-  const m = new THREE.Matrix4();
-  const tint = new THREE.Color();
-  let placed = 0, guard = 0;
-  // Prima i filari: alberi un po' più piccoli e più scuri.
-  for (const [x, y, z] of hedge) {
     const s = 0.55 + rng() * 0.45;
-    m.compose(new THREE.Vector3(x, y - 0.2, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rng() * 6.28), new THREE.Vector3(s, s * (0.85 + rng() * 0.3), s));
-    trunkMesh.setMatrixAt(placed, m);
-    crownMesh.setMatrixAt(placed, m);
-    leafMesh.setMatrixAt(placed, m);
-    treeTint(tint, rng, 0.05);
-    crownMesh.setColorAt(placed, tint);
-    leafMesh.setColorAt(placed, tint);
-    placed++;
+    items.push({ x, y: y - 0.2, z, rot: rng() * 6.28, s, sy: 0.85 + rng() * 0.3, model: Math.floor(rng() * 3), tint: foliageTint(tint.clone(), rng, 0.08).multiplyScalar(0.92) });
   }
-  while (placed < maxCount && guard++ < maxCount * 20) {
+  const hedge = items.length;
+  let guard = 0;
+  while (items.length < hedge + maxCount && guard++ < maxCount * 20) {
     // Più fitti vicino al campo (sfondo ricco), radi verso le montagne.
-    const near = placed - hedge.length < (maxCount - hedge.length) * 0.4;
+    const near = items.length - hedge < maxCount * 0.45;
     const ang = rng() * Math.PI * 2;
-    const dist = near ? 130 + rng() * 150 : 240 + Math.pow(rng(), 1.5) * 380;
+    const dist = near ? 150 + rng() * 170 : 270 + Math.pow(rng(), 1.5) * 380;
     const x = Math.cos(ang) * dist * (near ? 1.05 : 1), z = Math.sin(ang) * dist;
     // Fuori dal territorio, a qualche metro dalle staccionate.
     if (zoneIdAt(x, z) !== OUTSIDE || (Math.max(Math.abs(x), Math.abs(z)) < GROUND_HALF && edgeDistAt(x, z) < 7)) continue;
     if (Math.hypot(x - LAKE.x, z - LAKE.z) < LAKE.r * 1.35) continue;
     const y = terrainHeight(x, z);
     if (y > 60) continue;
-    const s = 0.8 + rng() * 0.9;
-    m.compose(new THREE.Vector3(x, y - 0.2, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rng() * 6.28), new THREE.Vector3(s, s * (0.85 + rng() * 0.35), s));
-    trunkMesh.setMatrixAt(placed, m);
-    crownMesh.setMatrixAt(placed, m);
-    leafMesh.setMatrixAt(placed, m);
-    treeTint(tint, rng, 0.22);
-    crownMesh.setColorAt(placed, tint);
-    leafMesh.setColorAt(placed, tint);
-    placed++;
+    const s = 0.85 + rng() * 0.8;
+    items.push({ x, y: y - 0.2, z, rot: rng() * 6.28, s, sy: 0.85 + rng() * 0.35, model: Math.floor(rng() * 3), tint: foliageTint(tint.clone(), rng, 0.2) });
   }
-  trunkMesh.count = crownMesh.count = leafMesh.count = placed;
-  // Alberi fuori dal campo: niente ombre proiettate, risparmiano molti triangoli.
-  trunkMesh.castShadow = crownMesh.castShadow = leafMesh.castShadow = false;
-  crownMesh.receiveShadow = leafMesh.receiveShadow = true;
-  crownMesh.userData.total = placed;
-  return { trunkMesh, crownMesh, leafMesh, meshes: [trunkMesh, crownMesh, leafMesh], total: placed };
+  const models = [buildTree(seed * 3 + 1, 'oak'), buildTree(seed * 3 + 2, 'round'), buildTree(seed * 3 + 3, 'tall')];
+  const fogFix = (sh) => applySoftFog(sh, 0.6);
+  const { group, meshes } = instanceVegetation(models, items, { shadows: false, fogFix });
+  const full = meshes.map((m) => m.count);
+  return {
+    group, meshes, total: items.length,
+    /** Densità per qualità (0..1). */
+    setDensity(f) { meshes.forEach((m, i) => (m.count = Math.floor(full[i] * f))); },
+  };
 }
 
 /** Massi e falesie stilizzate (grigie con "cappello" d'erba), come nel riferimento. */

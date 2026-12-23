@@ -9,7 +9,7 @@ import { StateMachine, GameState } from '../src/core/StateMachine.js';
 import { Backpack } from '../src/logic/Backpack.js';
 import { FieldState, generatePlantPositions, areaIndexAt } from '../src/logic/FieldState.js';
 import { GameSession } from '../src/logic/GameSession.js';
-import { zoneAt, zoneIdAt, canStand, fieldHeight, territory, boundaryLines, GATES, HUB, OUTSIDE } from '../src/logic/Territory.js';
+import { zoneAt, zoneIdAt, canStand, fieldHeight, territory, boundaryLines, gates, gateBetween, HUB, OUTSIDE } from '../src/logic/Territory.js';
 import { SaveSystem, MemoryStorage } from '../src/logic/SaveSystem.js';
 import { sanitizeSettings, loadSettings, saveSettings, DEFAULT_SETTINGS } from '../src/logic/Settings.js';
 
@@ -51,13 +51,13 @@ test('il campo è deterministico, fitto e con il numero di piante previsto', () 
   assert.ok(close / (p.length / 2) > 0.9);
 });
 
-test('aree piene: 2.000 / 15.000 / 40.000 / 70.000 piante, 5 batuffoli ciascuna', () => {
+test('aree piene: 1.800 / 13.500 / 36.000 / 63.000 / 75.600 piante, 5 batuffoli ciascuna', () => {
   for (let i = 1; i < AREAS.length; i++) {
     assert.ok(AREAS[i].plants > AREAS[i - 1].plants);
   }
-  assert.deepEqual(AREAS.map((a) => a.plants), [2000, 15000, 40000, 70000]);
+  assert.deepEqual(AREAS.map((a) => a.plants), [1800, 13500, 36000, 63000, 75600]);
   assert.ok(AREAS.every((a) => a.stock === 5));
-  assert.equal(TOTAL_COTTON, 127000 * 5);
+  assert.equal(TOTAL_COTTON, 189900 * 5);
 });
 
 test('ricerca delle piante vicine con la griglia = ricerca esaustiva', () => {
@@ -235,6 +235,10 @@ test('impostazioni: sanitizzazione e persistenza', () => {
   assert.equal(bad.fpsCap, 60);
   assert.equal(bad.sensitivity, 3);
   assert.equal(bad.vsync, true);
+  // Dimensione interfaccia (v0.7): limitata tra 75% e 140%.
+  assert.equal(bad.uiScale, 1);
+  assert.equal(sanitizeSettings({ uiScale: 9 }).uiScale, 1.4);
+  assert.equal(sanitizeSettings({ uiScale: 0.1 }).uiScale, 0.75);
   saveSettings(st, { ...DEFAULT_SETTINGS, quality: 'high', sensitivity: 0.5 });
   assert.equal(loadSettings(st).quality, 'high');
   assert.equal(loadSettings(st).sensitivity, 0.5);
@@ -253,41 +257,46 @@ test('macchina a stati: solo transizioni permesse', () => {
   assert.ok(sm.go(GameState.MainMenu));
 });
 
-test('territorio: piazza al centro, 4 zone confinanti, un cancello per area sul lato della piazza', () => {
+test('territorio: piazza al centro, 5 zone confinanti, cancelli in catena', () => {
   assert.equal(zoneIdAt(0, 0), HUB);
   assert.equal(zoneIdAt(400, 0), OUTSIDE);
   const t = territory();
-  // Zone di dimensioni crescenti, proporzionate alle piante.
+  // Zone proporzionate alle piante.
   t.zones.forEach((z, i) => {
     const perPlant = z.area / AREAS[i].plants;
     assert.ok(perPlant > 0.75 && perPlant < 1.1, `area ${i + 1}: ${perPlant}`);
   });
-  // Ogni cancello sta tra la piazza e la sua area.
-  for (const g of GATES) {
-    assert.equal(zoneIdAt(g.x - g.nx * 0.5, g.z - g.nz * 0.5), HUB);
-    assert.equal(zoneIdAt(g.x + g.nx * 0.5, g.z + g.nz * 0.5), g.area);
+  // Due cancelli sulla piazza (Aree 1 e 3), gli altri tra un'area e la precedente.
+  const G = gates();
+  assert.equal(G.length, 5);
+  assert.deepEqual(G.filter((g) => g.from === HUB).map((g) => g.area), [0, 2]);
+  assert.deepEqual(G.filter((g) => g.from !== HUB).map((g) => [g.from, g.area]), [[0, 1], [2, 3], [3, 4]]);
+  for (const g of G) {
+    assert.equal(zoneIdAt(g.x - g.nx * 0.8, g.z - g.nz * 0.8), g.from, `cancello area ${g.area + 1}`);
+    assert.equal(zoneIdAt(g.x + g.nx * 0.8, g.z + g.nz * 0.8), g.area, `cancello area ${g.area + 1}`);
   }
-  // Confini: ogni area confina con la piazza; le polilinee non sono vuote.
   const lines = boundaryLines();
-  for (let a = 0; a < 4; a++) assert.ok(lines.some((l) => l.a === HUB && l.b === a && l.pts.length > 4));
-  // La forma esatta e la griglia concordano quasi ovunque.
+  for (const g of G) assert.ok(lines.some((l) => l.a === Math.min(g.from, g.area) && l.b === Math.max(g.from, g.area)));
   let same = 0, n = 0;
-  for (let x = -200; x <= 200; x += 7) for (let z = -200; z <= 200; z += 7) { n++; if (zoneAt(x, z) === zoneIdAt(x, z)) same++; }
+  for (let x = -240; x <= 240; x += 7) for (let z = -240; z <= 240; z += 7) { n++; if (zoneAt(x, z) === zoneIdAt(x, z)) same++; }
   assert.ok(same / n > 0.99);
 });
 
-test('movimento: dalla piazza si entra in un\'area solo dal suo cancello aperto', () => {
+test('movimento: si passa da una zona all\'altra solo dal cancello aperto che le collega', () => {
   const open = new Set([0]);
   const isOpen = (a) => open.has(a);
-  const g = GATES[1]; // Area 2 (est)
-  // Davanti al cancello chiuso: non si passa.
-  assert.ok(!canStand(g.x + 0.4, g.z, HUB, isOpen));
+  const g = gateBetween(0, 1); // Area 1 → Area 2
+  const inside = (k) => [g.x + g.nx * k, g.z + g.nz * k];
+  assert.ok(!canStand(...inside(0.4), 0, isOpen));
   open.add(1);
-  assert.ok(canStand(g.x + 0.4, g.z, HUB, isOpen));
-  // Lontano dal cancello la staccionata blocca anche se l'area è aperta.
-  assert.ok(!canStand(g.x + 0.3, g.z + 8, HUB, isOpen));
-  // Area 1 aperta dall'inizio, dal varco sud.
-  assert.ok(canStand(0, GATES[0].z + 0.4, HUB, isOpen));
+  assert.ok(canStand(...inside(0.4), 0, isOpen));
+  // Lontano dal cancello la staccionata blocca.
+  assert.ok(!canStand(g.x + g.nx * 0.3 + g.tx * 8, g.z + g.nz * 0.3 + g.tz * 8, 0, isOpen));
+  // Dalla piazza non si entra direttamente nell'Area 2: nessun cancello tra le due.
+  assert.equal(gateBetween(HUB, 1), null);
+  // Area 1 aperta dall'inizio, dal varco sud della piazza.
+  const g0 = gateBetween(HUB, 0);
+  assert.ok(canStand(g0.x, g0.z + 0.4, HUB, isOpen));
 });
 
 test('colline: piazza piana, fuori il terreno sale e scende senza pendii ripidi', () => {

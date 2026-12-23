@@ -29,8 +29,8 @@ const GOLDEN = {
   hemiSky: C(0xffbf98), hemiGround: C(0x6f5f36), hemiI: 0.95, cloud: C(0xffa884), exposure: 1.0,
 };
 const DAY = {
-  zenith: C(0x2f86e8), horizon: C(0xcfeeff), light: C(0xfff0d2), lightI: 3.0,
-  hemiSky: C(0xcfe8ff), hemiGround: C(0x5d8a3a), hemiI: 1.0, cloud: C(0xffffff), exposure: 1.0,
+  zenith: C(0x1c6fe0), horizon: C(0xa9dcff), light: C(0xfff3dc), lightI: 3.1,
+  hemiSky: C(0xc8e6ff), hemiGround: C(0x6a9a3e), hemiI: 1.15, cloud: C(0xffffff), exposure: 1.0,
 };
 
 const smooth = (a, b, x) => {

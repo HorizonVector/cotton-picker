@@ -3,13 +3,12 @@
  *   logica (GameSession, SaveSystem, Settings) ⇄ mondo 3D (World, FieldView, Fences...)
  *   ⇄ UI (menu, HUD) tramite StateMachine ed EventBus.
  *
- * Stati: MainMenu → Playing ⇄ Paused / SkillTree / Shop / Map → MainMenu.
+ * Stati: MainMenu → Playing ⇄ Paused / SkillTree / Shop → MainMenu.
  *  - MainMenu:  camera panoramica sul campo, nessuna partita attiva.
  *  - Playing:   controllo del giocatore, Pointer Lock attivo.
  *  - Paused:    simulazione FERMA (anche la ricrescita), menu di pausa.
  *  - SkillTree: menu abilità; il mondo continua (animazioni) ma giocatore e camera sono bloccati.
  *  - Shop:      chiosco attrezzi; come SkillTree.
- *  - Map:       mappa del territorio (M); come SkillTree.
  */
 import * as THREE from 'three';
 import { EventBus } from './core/EventBus.js';
@@ -30,17 +29,16 @@ import { Particles } from './world/Particles.js';
 import { PlayerController } from './world/PlayerController.js';
 import { ToolViewModel } from './world/ToolViewModel.js';
 import { Interaction } from './world/Interaction.js';
-import { MapScreen } from './ui/MapScreen.js';
 import { UIManager } from './ui/UIManager.js';
 import { HUD } from './ui/HUD.js';
 import { createMainMenu, createPauseMenu } from './ui/Menus.js';
 import { MenuBackground } from './ui/MenuBackground.js';
-import { SUNSET_TIME } from './logic/DayTime.js';
+import { GAME_TIME } from './logic/DayTime.js';
 import { createSettingsScreen } from './ui/SettingsPanel.js';
 import { createSlotsScreen } from './ui/SaveSlotsPanel.js';
 import { SkillMenu } from './ui/SkillMenu.js';
 import { ShopMenu } from './ui/ShopMenu.js';
-import { fmtMoney } from './ui/dom.js';
+import { fmtMoney, fmtTime } from './ui/dom.js';
 
 const PREVIEW_SEED = 20261220;
 
@@ -124,6 +122,8 @@ export class Game {
     this.renderer.renderer.toneMappingExposure = 1 + s.brightness;
     this.player.invertY = s.invertY;
     this.audio.setVolume(s.volume);
+    // Dimensione dell'interfaccia: tutti i pannelli e l'HUD in scala (CSS zoom).
+    document.documentElement.style.setProperty('--ui-scale', String(s.uiScale));
     saveSettings(this.storage, s);
   }
 
@@ -277,24 +277,22 @@ export class Game {
         this.input.unlock();
         this.skillMenu = new SkillMenu({
           session: this.session,
+          player: this.player,
+          tab: this.menuTab || 'player',
           onBuy: (id) => this.session.buyUpgrade(id),
           onUpgradeTool: (id) => this.session.upgradeTool(id),
+          onEquip: (id) => this.session.equipTool(id),
           onClose: () => this.sm.go(GameState.Playing),
         });
         this.ui.show(this.skillMenu.el);
       },
       update: (dt) => this._updateWorldOnly(dt),
-      exit: () => { this.skillMenu = null; },
-    });
-
-    this.sm.register(S.Map, {
-      enter: () => {
-        this.input.unlock();
-        this.mapScreen = new MapScreen({ session: this.session, player: this.player, onClose: () => this.sm.go(GameState.Playing) });
-        this.ui.show(this.mapScreen.el);
+      exit: () => {
+        // Riapre il menu sulla stessa scheda la volta successiva.
+        this.menuTab = this.skillMenu?.tab;
+        this.skillMenu?.destroy();
+        this.skillMenu = null;
       },
-      update: (dt) => this._updateWorldOnly(dt),
-      exit: () => { this.mapScreen = null; },
     });
 
     this.sm.register(S.Shop, {
@@ -328,8 +326,14 @@ export class Game {
 
   _showPauseMenu() {
     this.subScreen = null;
+    const s = this.session;
     this.ui.show(createPauseMenu({
-      dirty: this.session.dirty,
+      dirty: s.dirty,
+      stats: [
+        ['Soldi', fmtMoney(s.money)],
+        ['Cotone raccolto', `${(s.globalProgress * 100).toFixed(1).replace('.', ',')}%`],
+        ['Tempo di gioco', fmtTime(s.playTime)],
+      ],
       onResume: () => this.sm.go(GameState.Playing),
       onSave: () => this._showSlots('save', () => this._showPauseMenu()),
       onSettings: () => this._openSettings(() => this._showPauseMenu()),
@@ -374,7 +378,6 @@ export class Game {
           else if (performance.now() - this.pausedAt > 250) this.sm.go(S.Playing);
           break;
         case S.SkillTree:
-        case S.Map:
         case S.Shop: this.sm.go(S.Playing); break;
         case S.MainMenu: if (this.subScreen) this.subScreen(); break;
       }
@@ -384,12 +387,6 @@ export class Game {
       if (e.defaultPrevented || this.ui.modalOpen) return;
       if (this.sm.is(S.Playing)) this.sm.go(S.SkillTree);
       else if (this.sm.is(S.SkillTree)) this.sm.go(S.Playing);
-    });
-
-    this.input.onKey('KeyM', (e) => {
-      if (e.defaultPrevented || this.ui.modalOpen) return;
-      if (this.sm.is(S.Playing)) this.sm.go(S.Map);
-      else if (this.sm.is(S.Map)) this.sm.go(S.Playing);
     });
 
     this.input.onKey('KeyE', () => {
@@ -529,7 +526,7 @@ export class Game {
     }
     // Ciclo giorno/notte: in partita segue l'ora salvata; nel menu scorre lentamente.
     // Tramonto fisso: l'ora viene applicata una volta sola (vedi costruttore).
-    if (this.world.cycle.t !== SUNSET_TIME) this.world.setTime(SUNSET_TIME);
+    if (this.world.cycle.t !== GAME_TIME) this.world.setTime(GAME_TIME);
     if (this.camShake > 0.01 && this.sm.is(GameState.Playing) && this.settings.cameraShake) {
       const k = this.camShake * this.camShake;
       this.camera.rotation.x += Math.sin(this.time * 55) * 0.007 * k;

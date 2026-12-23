@@ -339,7 +339,7 @@ function noticeBoard(parent, x, z, rotY) {
 function shingles(parent, w, d, x, y, z, rotX, color = 0xb4462e, seed = 1) {
   const rng = mulberry32(seed);
   const rows = Math.round(d / 0.22), cols = Math.round(w / 0.3);
-  const geo = new RoundedBoxGeometry(0.3, 0.035, 0.3, 1, 0.012);
+  const geo = new RoundedBoxGeometry(0.3, 0.06, 0.3, 1, 0.02);
   const mesh = new THREE.InstancedMesh(geo, std(0xffffff, { roughness: 0.75 }), rows * cols);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), col = new THREE.Color(), base = new THREE.Color(color);
   let i = 0;
@@ -364,7 +364,7 @@ function shingles(parent, w, d, x, y, z, rotX, color = 0xb4462e, seed = 1) {
 function boards(parent, w, h, x, y, z, rotY, color = 0xb47a46, seed = 2) {
   const rng = mulberry32(seed);
   const n = Math.round(w / 0.24);
-  const geo = new RoundedBoxGeometry(1, 1, 0.035, 1, 0.012);
+  const geo = new RoundedBoxGeometry(1, 1, 0.07, 2, 0.025);
   const mesh = new THREE.InstancedMesh(geo, M.planks, n);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotY), col = new THREE.Color();
   const dir = new THREE.Vector3(Math.cos(rotY), 0, -Math.sin(rotY));
@@ -545,28 +545,30 @@ function buildKiosk(lights, glass) {
   const k = new THREE.Group();
   const { planks, darkWood, beam, trim } = M;
   add(k, rbox(4.8, 0.2, 3.4, 0.04), darkWood, 0, 0.1, 0);                                // pedana
-  add(k, rbox(4.2, 2.6, 0.14, 0.03), planks, 0, 1.48, -1.25);                            // parete di fondo
-  for (const sx of [-1, 1]) add(k, rbox(0.14, 2.6, 2.5, 0.03), planks, sx * 2.04, 1.48, 0); // pareti laterali
+  add(k, rbox(4.2, 2.6, 0.22, 0.05), planks, 0, 1.48, -1.29);                            // parete di fondo
+  for (const sx of [-1, 1]) add(k, rbox(0.22, 2.6, 2.5, 0.05), planks, sx * 2.04, 1.48, 0); // pareti laterali
   // Zoccolo e cornici bianche.
-  add(k, rbox(4.3, 0.18, 0.2, 0.03), trim, 0, 0.3, -1.22);
-  for (const sx of [-1, 1]) add(k, rbox(0.2, 0.18, 2.6, 0.03), trim, sx * 2.05, 0.3, 0);
+  add(k, rbox(4.4, 0.18, 0.3, 0.04), trim, 0, 0.3, -1.26);
+  for (const sx of [-1, 1]) add(k, rbox(0.3, 0.18, 2.7, 0.04), trim, sx * 2.05, 0.3, 0);
   // Bancone con piano scuro e pannelli a riquadri.
   add(k, rbox(4.0, 1.05, 0.55, 0.03), planks, 0, 0.72, 1.0);
-  add(k, rbox(4.3, 0.09, 0.8, 0.03), darkWood, 0, 1.28, 1.0);
+  add(k, rbox(4.4, 0.16, 0.86, 0.06), darkWood, 0, 1.3, 1.0);
   for (let i = 0; i < 4; i++) add(k, rbox(0.8, 0.6, 0.04, 0.02), trim, -1.5 + i, 0.72, 1.29);
   for (let i = 0; i < 4; i++) add(k, rbox(0.68, 0.48, 0.05, 0.02), M.planksRed, -1.5 + i, 0.72, 1.3);
   // Pilastri d'angolo squadrati con capitello.
   for (const sx of [-2.1, 2.1]) {
     for (const z of [-1.3, 1.3]) {
-      add(k, rbox(0.2, 3.1, 0.2, 0.03), beam, sx, 1.65, z);
-      add(k, rbox(0.28, 0.12, 0.28, 0.03), darkWood, sx, 3.18, z);
+      add(k, rbox(0.34, 3.1, 0.34, 0.06), beam, sx, 1.65, z);
+      add(k, rbox(0.46, 0.18, 0.46, 0.06), darkWood, sx, 3.18, z);
+      add(k, rbox(0.44, 0.16, 0.44, 0.05), darkWood, sx, 0.28, z);
+      for (const d of [-1, 1]) add(k, rbox(0.12, 0.6, 0.12, 0.04), beam, sx - Math.sign(sx) * 0.25, 2.85, z + d * 0.0001, [0, 0, Math.sign(sx) * 0.75]);
     }
   }
   // Tetto a due falde con tegole e travi sporgenti.
   const tiles = new THREE.MeshStandardMaterial({ map: makeRoofTilesTexture([4, 2], 3), roughness: 0.7 });
   for (const side of [-1, 1]) add(k, rbox(5.0, 0.1, 2.0, 0.02), tiles, 0, 3.55, side * 0.82, [side * 0.52, 0, 0]);
-  add(k, rbox(5.2, 0.16, 0.16, 0.03), darkWood, 0, 4.07, 0);
-  for (let i = 0; i < 5; i++) for (const side of [-1, 1]) add(k, rbox(0.08, 0.08, 2.0, 0.02), darkWood, -2.0 + i, 3.47, side * 0.86, [side * 0.52, 0, 0]);
+  add(k, rbox(5.3, 0.26, 0.26, 0.06), darkWood, 0, 4.07, 0);
+  for (let i = 0; i < 5; i++) for (const side of [-1, 1]) add(k, rbox(0.15, 0.15, 2.1, 0.04), darkWood, -2.0 + i, 3.45, side * 0.86, [side * 0.52, 0, 0]);
   // Frontone triangolare.
   const gable = new THREE.Shape();
   gable.moveTo(-2.1, 0); gable.lineTo(2.1, 0); gable.lineTo(0, 0.95); gable.closePath();
@@ -582,8 +584,8 @@ function buildKiosk(lights, glass) {
   k.add(awn);
   // Insegna incorniciata.
   const signTex = makeSignTexture([{ text: 'ATTREZZI', size: 92, color: '#7a2a16' }, { text: 'chiosco del campo', size: 34, weight: 'normal', color: '#5b3a1e' }], { bg: '#fbefd5', border: '#7a4a28' });
-  add(k, rbox(2.9, 1.1, 0.1, 0.03), darkWood, 0, 3.48, 1.38);
-  add(k, new THREE.PlaneGeometry(2.7, 0.95), new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.8 }), 0, 3.48, 1.435).castShadow = false;
+  add(k, rbox(3.0, 1.2, 0.16, 0.05), darkWood, 0, 3.48, 1.36);
+  add(k, new THREE.PlaneGeometry(2.7, 0.95), new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.8 }), 0, 3.48, 1.447).castShadow = false;
   // Parete degli attrezzi esposti (pannello forato).
   add(k, rbox(3.4, 1.3, 0.04, 0.01), std(0xd9b98a), 0, 2.0, -1.16);
   const steel = std(0xc8d0d8, { metalness: 0.85, roughness: 0.25 });
@@ -613,8 +615,8 @@ function buildKiosk(lights, glass) {
   lampPost(k, -2.75, 2.75, 0, lights, glass, true);
   // --- Dettagli v0.5 ---
   for (const side of [-1, 1]) shingles(k, 5.0, 2.0, 0, 3.55, side * 0.82, side * 0.52, 0xb4462e, 10 + side);
-  boards(k, 4.1, 2.5, 0, 1.45, -1.33, 0, 0xb47a46, 3);
-  for (const sx of [-1, 1]) boards(k, 2.4, 2.5, sx * 2.12, 1.45, 0, Math.PI / 2, 0xb47a46, 4 + sx);
+  boards(k, 4.1, 2.5, 0, 1.45, -1.43, 0, 0xb47a46, 3);
+  for (const sx of [-1, 1]) boards(k, 2.4, 2.5, sx * 2.19, 1.45, 0, Math.PI / 2, 0xb47a46, 4 + sx);
   hangingTools(k, -2.2, 1.85, 0.2, -Math.PI / 2);
   hangingTools(k, 2.2, 1.85, -0.3, Math.PI / 2);
   sack(k, -2.75, 0.2, 0.6, 0.9, 0.3);
@@ -638,13 +640,14 @@ function buildMarket(lights, glass) {
   const { planks, darkWood, beam, trim } = M;
   add(s, rbox(4.8, 0.2, 3.4, 0.04), darkWood, 0, 0.1, 0);
   add(s, rbox(4.2, 1.05, 0.6, 0.03), planks, 0, 0.72, 1.05);
-  add(s, rbox(4.4, 0.09, 0.8, 0.03), darkWood, 0, 1.28, 1.05);
+  add(s, rbox(4.5, 0.16, 0.86, 0.06), darkWood, 0, 1.3, 1.05);
   for (let i = 0; i < 4; i++) add(s, rbox(0.82, 0.6, 0.04, 0.02), trim, -1.55 + i * 1.03, 0.72, 1.36);
   for (let i = 0; i < 4; i++) add(s, rbox(0.7, 0.48, 0.05, 0.02), std(0x2f7d4f), -1.55 + i * 1.03, 0.72, 1.37);
   for (const sx of [-2.15, 2.15]) {
     for (const z of [-1.35, 1.35]) {
-      add(s, rbox(0.18, 3.2, 0.18, 0.03), beam, sx, 1.6, z);
-      add(s, rbox(0.26, 0.1, 0.26, 0.03), darkWood, sx, 3.2, z);
+      add(s, rbox(0.32, 3.2, 0.32, 0.06), beam, sx, 1.6, z);
+      add(s, rbox(0.44, 0.16, 0.44, 0.06), darkWood, sx, 3.2, z);
+      add(s, rbox(0.42, 0.16, 0.42, 0.05), darkWood, sx, 0.28, z);
     }
   }
   // Tetto in tela a due falde (righe verde/crema) con mantovana a smerli.
@@ -660,7 +663,7 @@ function buildMarket(lights, glass) {
     pivot.add(roof);
     s.add(pivot);
   }
-  add(s, rbox(5.0, 0.12, 0.12, 0.03), darkWood, 0, 4.17, 0);
+  add(s, rbox(5.1, 0.24, 0.24, 0.06), darkWood, 0, 4.17, 0);
   for (const z of [-1.4, 1.4]) {
     const val = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 0.6), canvasMat);
     val.position.set(0, 3.05, z);
@@ -670,8 +673,8 @@ function buildMarket(lights, glass) {
   const price = COTTON_PRICE.toLocaleString('it-IT', { minimumFractionDigits: 2 });
   const signTex = makeSignTexture([{ text: 'PUNTO VENDITA', size: 70, color: '#1f5d33' }, { text: `${price} $ per ogni batuffolo`, size: 38, weight: 'normal', color: '#5b3a1e' }], { bg: '#fbf5e8', border: '#2f7d4f' });
   // L'insegna sta davanti alla gronda, sopra la mantovana (non attraversa il tetto).
-  add(s, rbox(3.0, 1.05, 0.1, 0.03), darkWood, 0, 3.85, 1.82);
-  add(s, new THREE.PlaneGeometry(2.8, 0.9), new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.8 }), 0, 3.85, 1.876).castShadow = false;
+  add(s, rbox(3.1, 1.15, 0.16, 0.05), darkWood, 0, 3.85, 1.8);
+  add(s, new THREE.PlaneGeometry(2.8, 0.9), new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.8 }), 0, 3.85, 1.887).castShadow = false;
   for (const sx of [-1.2, 1.2]) add(s, rbox(0.06, 0.5, 0.06, 0.015), M.iron, sx, 3.25, 1.78);
   // Bilancia a piatti (ottone) sul bancone.
   const brass = std(0xd4a640, { metalness: 0.75, roughness: 0.3 });

@@ -21,6 +21,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   fov: 75,          // campo visivo verticale, gradi 60 – 100
   cameraShake: true, // scossa della visuale a ogni batuffolo
   brightness: 0,    // -0.5 – +0.5 (esposizione)
+  uiScale: 1,       // dimensione dell'interfaccia 0.75 – 1.4 (v0.7)
 });
 
 export function sanitizeSettings(s = {}) {
@@ -38,6 +39,7 @@ export function sanitizeSettings(s = {}) {
     fov: Math.round(num(s.fov, 60, 100, d.fov)),
     cameraShake: typeof s.cameraShake === 'boolean' ? s.cameraShake : d.cameraShake,
     brightness: num(s.brightness, -0.5, 0.5, d.brightness),
+    uiScale: Math.round(num(s.uiScale, 0.75, 1.4, d.uiScale) * 100) / 100,
   };
 }
 

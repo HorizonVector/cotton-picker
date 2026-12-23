@@ -72,19 +72,22 @@ export function createMainMenu({ onNew, onLoad, onSettings, onQuit, hasSaves }) 
         onQuit ? h('button', { class: 'btn pill', onclick: onQuit }, 'Esci dal gioco') : null,
       ),
     ),
-    h('div', { class: 'version' }, 'v0.6'),
+    h('div', { class: 'version' }, 'v0.7'),
   );
 }
 
-export function createPauseMenu({ onResume, onSave, onSettings, onMainMenu, dirty }) {
+export function createPauseMenu({ onResume, onSave, onSettings, onMainMenu, dirty, stats = [] }) {
+  const big = (cls, icon, label, sub, onclick) =>
+    h('button', { class: `btn ${cls}`, onclick }, h('span', { class: 'bi' }, icon), label, sub ? h('small', {}, sub) : null);
   return h('div', { class: 'screen' },
     h('div', { class: 'panel pause-panel' },
       h('h2', { style: { textAlign: 'center' } }, 'Pausa'),
+      stats.length ? h('div', { class: 'pause-stats' }, stats.map(([k, v]) => h('span', {}, `${k} `, h('b', {}, v)))) : null,
       h('div', { class: 'menu-buttons' },
-        h('button', { class: 'btn pill primary', onclick: onResume }, 'Riprendi'),
-        h('button', { class: 'btn', onclick: onSave }, dirty ? 'Salva  •  modifiche non salvate' : 'Salva'),
-        h('button', { class: 'btn', onclick: onSettings }, 'Impostazioni'),
-        h('button', { class: 'btn danger', onclick: onMainMenu }, 'Torna al menu principale'),
+        big('primary', '▶', 'Riprendi', 'torna a raccogliere', onResume),
+        big('', '💾', 'Salva', dirty ? 'modifiche non salvate' : 'tutto salvato', onSave),
+        big('', '⚙️', 'Impostazioni', 'gioco, schermo, audio', onSettings),
+        big('danger', '🏠', 'Menu principale', 'esci dalla partita', onMainMenu),
       ),
       h('p', { class: 'hint' }, 'ESC per riprendere'),
     ),

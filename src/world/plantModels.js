@@ -175,7 +175,7 @@ export function buildPlantSkeleton(seed = 1, detail = 'high') {
     new THREE.Vector3(lean.x * 0.7 + (rng() - 0.5) * 0.03, H * 0.66, lean.z * 0.7 + (rng() - 0.5) * 0.03),
     new THREE.Vector3(lean.x, H, lean.z),
   ];
-  const stem = taperedTube(stemPts, hi ? 8 : 3, hi ? 6 : 3, 0.02, 0.005, STEM_BASE, STEM_TIP);
+  const stem = taperedTube(stemPts, hi ? 8 : 3, hi ? 6 : 3, 0.034, 0.009, STEM_BASE, STEM_TIP);
   parts.push(stem.geo);
 
   // Rami fruttiferi a spirale (angolo aureo): 4 laterali + 1 in cima = 5 capsule.
@@ -194,7 +194,7 @@ export function buildPlantSkeleton(seed = 1, detail = 'high') {
     const p1 = base.clone().addScaledVector(out, len * 0.45).add(new THREE.Vector3(0, len * 0.12, 0));
     const tip = base.clone().addScaledVector(out, len).add(new THREE.Vector3(0, len * 0.55 + 0.02, 0));
     const pts = [base, p1, tip];
-    const br = taperedTube(pts, hi ? 4 : 2, hi ? 4 : 3, 0.0085 - t * 0.003, 0.0035, STEM_BASE.clone().lerp(STEM_TIP, t), STEM_TIP, true);
+    const br = taperedTube(pts, hi ? 4 : 2, hi ? 4 : 3, 0.015 - t * 0.005, 0.006, STEM_BASE.clone().lerp(STEM_TIP, t), STEM_TIP, true);
     parts.push(br.geo);
     const dir = br.curve.getTangentAt(1).lerp(new THREE.Vector3(0, 1, 0), 0.55).normalize();
     // Rametto secco secondario (solo dettaglio alto).
@@ -202,7 +202,7 @@ export function buildPlantSkeleton(seed = 1, detail = 'high') {
       const m = br.curve.getPointAt(0.5);
       const side = new THREE.Vector3().crossVectors(out, new THREE.Vector3(0, 1, 0)).multiplyScalar(deco() < 0.5 ? 1 : -1);
       const tw = m.clone().addScaledVector(side, 0.05 + deco() * 0.03).add(new THREE.Vector3(0, 0.05 + deco() * 0.03, 0));
-      parts.push(taperedTube([m, m.clone().lerp(tw, 0.5).add(new THREE.Vector3(0, 0.01, 0)), tw], 3, 3, 0.003, 0.0015, STEM_TIP, STEM_TIP).geo);
+      parts.push(taperedTube([m, m.clone().lerp(tw, 0.5).add(new THREE.Vector3(0, 0.01, 0)), tw], 3, 3, 0.005, 0.0025, STEM_TIP, STEM_TIP).geo);
     }
     slots.push(tip.clone().addScaledVector(dir, 0.028));
     dirs.push(dir);
@@ -222,7 +222,7 @@ export function buildPlantSkeleton(seed = 1, detail = 'high') {
       const b = stem.curve.getPointAt(t);
       const a = deco() * Math.PI * 2;
       const e = b.clone().add(new THREE.Vector3(Math.cos(a) * 0.06, 0.03, Math.sin(a) * 0.06));
-      parts.push(taperedTube([b, b.clone().lerp(e, 0.5), e], 2, 3, 0.005, 0.002, STEM_BASE, STEM_TIP).geo);
+      parts.push(taperedTube([b, b.clone().lerp(e, 0.5), e], 2, 3, 0.008, 0.0035, STEM_BASE, STEM_TIP).geo);
     }
   }
 
@@ -310,7 +310,7 @@ function buildBollMid() {
  */
 export function buildFarPlant(skel) {
   const parts = [];
-  const stem = new THREE.CylinderGeometry(0.008, 0.02, skel.center.y * 1.25, 3, 1, true);
+  const stem = new THREE.CylinderGeometry(0.014, 0.034, skel.center.y * 1.25, 3, 1, true);
   stem.translate(0, skel.center.y * 0.62, 0);
   parts.push(clean(paint(stem.toNonIndexed(), STEM_BASE.clone().lerp(STEM_TIP, 0.4))));
   for (const s of skel.slots) {
