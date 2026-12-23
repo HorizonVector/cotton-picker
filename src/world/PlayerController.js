@@ -1,8 +1,9 @@
 /**
  * PlayerController – movimento in prima persona.
  * WASD/frecce: movimento · Shift: corsa · Spazio: salto · Mouse: visuale.
- * Collisioni: confine dell'area più avanzata sbloccata (le recinzioni chiuse
- * bloccano il passaggio) + collisori circolari degli edifici dell'hub.
+ * Collisioni: le staccionate delle zone (si passa solo dai cancelli aperti,
+ * vedi Territory.canStand) + collisori circolari degli edifici della piazza.
+ * Il giocatore cammina sulle colline: `groundAt(x, z)` dà la quota del terreno.
  */
 import * as THREE from 'three';
 
@@ -24,6 +25,8 @@ export class PlayerController {
     this.invertY = false;
     this.moving = false;
     this.speedNow = 0;
+    this.groundY = 0;
+    this.groundAt = null;
     this.camera.rotation.order = 'YXZ';
   }
 
@@ -49,7 +52,7 @@ export class PlayerController {
     this.pitch = Math.max(-1.45, Math.min(1.45, this.pitch));
   }
 
-  update(dt, { moveSpeed, boundsHalf, colliders }) {
+  update(dt, { moveSpeed, canStand, colliders }) {
     const i = this.input;
     let fx = 0, fz = 0;
     if (i.isDown('KeyW') || i.isDown('ArrowUp')) fz -= 1;
@@ -65,8 +68,13 @@ export class PlayerController {
       fx /= len; fz /= len;
       const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
       // Ruota il vettore locale (fx, fz) attorno a Y secondo lo yaw.
-      this.position.x += (fx * cos + fz * sin) * speed * dt;
-      this.position.z += (-fx * sin + fz * cos) * speed * dt;
+      const dx = (fx * cos + fz * sin) * speed * dt;
+      const dz = (-fx * sin + fz * cos) * speed * dt;
+      const p = this.position;
+      // Staccionate: se il passo intero non è permesso, prova a scivolare lungo un asse.
+      if (!canStand || canStand(p.x, p.z, p.x + dx, p.z + dz)) { p.x += dx; p.z += dz; }
+      else if (canStand(p.x, p.z, p.x + dx, p.z)) p.x += dx;
+      else if (canStand(p.x, p.z, p.x, p.z + dz)) p.z += dz;
     }
 
     // Salto e gravità.
@@ -75,11 +83,6 @@ export class PlayerController {
     this.velocityY -= GRAVITY * dt;
     this.position.y = Math.max(0, this.position.y + this.velocityY * dt);
     if (this.position.y === 0) this.velocityY = Math.max(0, this.velocityY);
-
-    // Confini dell'area sbloccata.
-    const lim = boundsHalf - 0.6;
-    this.position.x = Math.max(-lim, Math.min(lim, this.position.x));
-    this.position.z = Math.max(-lim, Math.min(lim, this.position.z));
 
     // Collisori circolari: spinge fuori il giocatore.
     for (const c of colliders) {
@@ -95,7 +98,8 @@ export class PlayerController {
   }
 
   _applyCamera() {
-    this.camera.position.set(this.position.x, this.position.y + EYE_HEIGHT, this.position.z);
+    if (this.groundAt) this.groundY = this.groundAt(this.position.x, this.position.z);
+    this.camera.position.set(this.position.x, this.groundY + this.position.y + EYE_HEIGHT, this.position.z);
     this.camera.rotation.set(this.pitch, this.yaw, 0);
   }
 }

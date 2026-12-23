@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { createSkyDome, createClouds, updateSkyDome, SKY_HORIZON } from './Sky.js';
 import { DayCycle } from './DayCycle.js';
-import { bakeGround, createLandscape, createTrees, createRocks, GROUND_HALF } from './Terrain.js';
+import { bakeGround, bakeHeightTexture, groundGeometry, createLandscape, createTrees, createRocks } from './Terrain.js';
 import { Grass } from './Grass.js';
 import { Countryside } from './Countryside.js';
 import { Buildings, KIOSK_POS, SELL_POS, INTERACT_DISTANCE } from './Buildings.js';
@@ -29,9 +29,7 @@ export class World {
 
     // Terreno di gioco (texture cotta per partita in setField()).
     this.groundMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 });
-    const groundGeo = new THREE.PlaneGeometry(GROUND_HALF * 2, GROUND_HALF * 2);
-    groundGeo.rotateX(-Math.PI / 2);
-    this.ground = new THREE.Mesh(groundGeo, this.groundMat);
+    this.ground = new THREE.Mesh(groundGeometry(), this.groundMat);
     this.ground.receiveShadow = true;
     this.scene.add(this.ground);
 
@@ -41,12 +39,13 @@ export class World {
     this.scene.add(this.landscape);
     const trees = createTrees(380);
     this.trees = trees;
-    this.scene.add(trees.trunkMesh, trees.crownMesh);
+    this.scene.add(...trees.meshes);
     this.rocks = createRocks(46);
     this.scene.add(this.rocks);
     this.countryside = new Countryside(this.scene);
 
     this.grass = new Grass(this.scene, 160000);
+    this.grass.setHeight(bakeHeightTexture());
     this.buildings = new Buildings(this.scene);
     this.colliders = this.buildings.colliders;
     this.groundSize = 0;
@@ -112,7 +111,7 @@ export class World {
     this.scene.environment = p.envMap ? this.envMap : null;
     this.scene.environmentIntensity = 0.55;
     this.setTime(this.cycle.t);
-    this.trees.trunkMesh.count = this.trees.crownMesh.count = Math.floor(this.trees.total * p.trees);
+    this.trees.trunkMesh.count = this.trees.crownMesh.count = this.trees.leafMesh.count = Math.floor(this.trees.total * p.trees);
     this.clouds.count = Math.floor(this.clouds.userData.total * p.clouds);
     this.grass.setQuality(p);
     this.buildings.setQuality(p);

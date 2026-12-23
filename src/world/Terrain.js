@@ -10,9 +10,10 @@ import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { AREAS, HUB_HALF } from '../config/balance.js';
 import { mulberry32 } from '../logic/random.js';
-import { makeNoise, ROW_SPACING, PLANT_SPACING } from '../logic/FieldState.js';
+import { makeNoise } from '../logic/noise.js';
+import { fieldHeight, zoneIdAt, edgeDistAt, OUTSIDE, TERRITORY_HALF } from '../logic/Territory.js';
 
-export const GROUND_HALF = 200;
+export const GROUND_HALF = TERRITORY_HALF; // 240 m: contiene tutto il territorio
 export const LAKE = { x: -330, z: 210, r: 48, level: -0.6 };
 
 // --------------------------------------------------------------------------
@@ -25,20 +26,54 @@ const smooth = (a, b, x) => {
   return t * t * (3 - 2 * t);
 };
 
-/** Altezza del terreno in (x, z). Zero (leggermente sotto) dentro il piano di gioco. */
+/**
+ * Altezza del terreno in (x, z). Dentro il piano di gioco seguono le colline
+ * morbide del territorio (piazza piana, appena sotto il pavimento); oltre,
+ * colline più ampie e poi le montagne.
+ */
 export function terrainHeight(x, z) {
-  const d = Math.max(Math.abs(x), Math.abs(z)) - GROUND_HALF;
-  if (d <= 0) return -0.06;
+  const m = Math.max(Math.abs(x), Math.abs(z));
+  const field = fieldHeight(x, z) - 0.06 * (1 - smooth(HUB_HALF, HUB_HALF + 1.5, m));
+  const d = m - GROUND_HALF;
+  if (d <= 0) return field;
   const hills = smooth(0, 70, d) * (n1(x * 0.45, z * 0.45) * 16 + n2(x * 2, z * 2) * 2.5 + 1) + smooth(250, 520, d) * n1(x * 0.2 + 50, z * 0.2) * 30;
   const r = Math.hypot(x, z);
   // Montagne lontane: crinali ampi e morbidi (rumore a bassa frequenza) + dettaglio roccioso.
   const ridge = 1 - Math.abs(n2(x * 0.11, z * 0.11) * 2 - 1);
   const mountains = smooth(560, 950, r) * (ridge * ridge * 150 + n1(x * 0.35, z * 0.35) * 45 + n2(x * 1.2, z * 1.2) * 8);
-  let h = -0.06 + hills + mountains;
+  let h = field + hills + mountains;
   // Conca del lago.
   const dl = Math.hypot(x - LAKE.x, z - LAKE.z);
   if (dl < LAKE.r * 1.6) h = h * smooth(LAKE.r * 0.6, LAKE.r * 1.6, dl) + (LAKE.level - 2.5) * (1 - smooth(LAKE.r * 0.6, LAKE.r * 1.05, dl));
   return h;
+}
+
+/** Terreno di gioco: griglia di 2 m che segue colline e conche. */
+export function groundGeometry(step = 2) {
+  const seg = Math.round((GROUND_HALF * 2) / step);
+  const geo = new THREE.PlaneGeometry(GROUND_HALF * 2, GROUND_HALF * 2, seg, seg);
+  geo.rotateX(-Math.PI / 2);
+  const p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) p.setY(i, terrainHeight(p.getX(i), p.getZ(i)));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Altezze del terreno di gioco in una texture (per l'erba, che le legge nel vertex shader). */
+export function bakeHeightTexture(size = 512) {
+  const data = new Uint16Array(size * size);
+  const span = GROUND_HALF * 2;
+  for (let r = 0; r < size; r++) {
+    const z = GROUND_HALF - ((r + 0.5) / size) * span;
+    for (let c = 0; c < size; c++) {
+      const x = -GROUND_HALF + ((c + 0.5) / size) * span;
+      data[r * size + c] = THREE.DataUtils.toHalfFloat(terrainHeight(x, z));
+    }
+  }
+  const tex = new THREE.DataTexture(data, size, size, THREE.RedFormat, THREE.HalfFloatType);
+  tex.magFilter = tex.minFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 // --------------------------------------------------------------------------
@@ -48,7 +83,7 @@ export function terrainHeight(x, z) {
  * Disegna il terreno di gioco su canvas. `field` fornisce le posizioni delle piante.
  * Restituisce { colorTex, maskTex }.
  */
-export function bakeGround(field, size = 1024) {
+export function bakeGround(field, size = 2048) {
   const S = size;
   const k = S / (GROUND_HALF * 2); // pixel per metro
   const toPx = (v) => (v + GROUND_HALF) * k;
@@ -67,7 +102,7 @@ export function bakeGround(field, size = 1024) {
   g.fillStyle = '#5daa3c';
   g.fillRect(0, 0, S, S);
   const greens = ['#6dbb45', '#4f9a33', '#79c450', '#5aa53a', '#86c95a'];
-  for (let i = 0; i < 2600; i++) {
+  for (let i = 0; i < 9000; i++) {
     g.globalAlpha = 0.12 + rng() * 0.12;
     g.fillStyle = greens[Math.floor(rng() * greens.length)];
     const r = (0.8 + rng() * 5) * k;
@@ -79,28 +114,8 @@ export function bakeGround(field, size = 1024) {
   mg.fillStyle = '#fff';
   mg.fillRect(0, 0, 1024, 1024);
 
-  // 2) Viottoli di terra battuta lungo gli assi (verso i cancelli).
-  const pathW = 5.2;
-  const drawPath = (ctx, px, pxk, w, col) => {
-    ctx.fillStyle = col;
-    ctx.fillRect(px(-w / 2), 0, w * pxk, GROUND_HALF * 2 * pxk);
-    ctx.fillRect(0, px(-w / 2), GROUND_HALF * 2 * pxk, w * pxk);
-  };
-  g.filter = `blur(${Math.max(1, k * 0.4)}px)`;
-  drawPath(g, toPx, k, pathW + 0.8, '#b58d5a');
-  g.filter = 'none';
-  drawPath(g, toPx, k, pathW, '#c8a06a');
-  for (let i = 0; i < 9000; i++) { // sassolini e solchi delle ruote
-    const along = (rng() * 2 - 1) * GROUND_HALF;
-    const across = (rng() - 0.5) * pathW;
-    const vertical = rng() < 0.5;
-    g.fillStyle = rng() < 0.5 ? 'rgba(120,86,50,0.35)' : 'rgba(235,215,175,0.35)';
-    const s = (0.05 + rng() * 0.12) * k;
-    g.fillRect(toPx(vertical ? across : along), toPx(vertical ? along : across), s, s);
-  }
-  drawPath(mg, mPx, mk, pathW + 0.4, '#000');
-
-  // 3) Hub centrale in ghiaia con bordo di pietre.
+  // 2) Piazza centrale in ghiaia con bordo di pietre (v0.6: niente terra
+  //    marrone né viottoli: fuori dalla piazza c'è solo prato).
   const hub = HUB_HALF;
   g.fillStyle = '#d8c39b';
   g.fillRect(toPx(-hub), toPx(-hub), hub * 2 * k, hub * 2 * k);
@@ -109,35 +124,46 @@ export function bakeGround(field, size = 1024) {
     const s = (0.04 + rng() * 0.1) * k;
     g.fillRect(toPx((rng() * 2 - 1) * hub), toPx((rng() * 2 - 1) * hub), s, s);
   }
-  g.strokeStyle = '#9b8f80';
-  g.lineWidth = 0.35 * k;
-  g.strokeRect(toPx(-hub), toPx(-hub), hub * 2 * k, hub * 2 * k);
   mg.fillStyle = '#000';
   mg.fillRect(mPx(-hub - 0.5), mPx(-hub - 0.5), (hub * 2 + 1) * mk, (hub * 2 + 1) * mk);
 
-  // 4) Prode di terra lavorata sotto le file di cotone: solco scuro + proda chiara.
-  const furrowW = PLANT_SPACING + 0.1, furrowH = ROW_SPACING + 0.05;
-  const plants = [];
-  field.areas.forEach((a) => { for (let i = 0; i < a.count; i++) plants.push([a.positions[i * 2], a.positions[i * 2 + 1]]); });
-  g.fillStyle = '#6f4a2c';
-  for (const [x, z] of plants) g.fillRect(toPx(x - furrowW / 2), toPx(z - furrowH / 2), furrowW * k, furrowH * k);
-  g.fillStyle = '#98683f';
-  for (const [x, z] of plants) g.fillRect(toPx(x - furrowW / 2), toPx(z - 0.32), furrowW * k, 0.64 * k);
-  g.fillStyle = 'rgba(70,45,25,0.35)';
-  for (let i = 0; i < plants.length * 3; i++) {
-    const [x, z] = plants[i % plants.length];
-    const s = (0.05 + rng() * 0.08) * k;
-    g.fillRect(toPx(x + (rng() - 0.5) * furrowW), toPx(z + (rng() - 0.5) * furrowH), s, s);
-  }
-  // Tra le piante l'erba c'è (v0.5), solo un po' più bassa che sui bordi.
-  mg.fillStyle = '#9a9a9a';
-  for (const [x, z] of plants) mg.fillRect(mPx(x - furrowW / 2), mPx(z - 0.4), furrowW * mk, 0.8 * mk);
+  // 3) Ciuffi d'erba più scura sotto le piante: il campo si legge anche da lontano.
+  g.fillStyle = 'rgba(46,110,36,0.22)';
+  field.areas.forEach((a) => {
+    for (let i = 0; i < a.count; i++) {
+      const r = (0.35 + rng() * 0.25) * k;
+      g.beginPath();
+      g.arc(toPx(a.positions[i * 2]), toPx(a.positions[i * 2 + 1]), r, 0, Math.PI * 2);
+      g.fill();
+    }
+  });
 
-  // 5) Bordo della recinzione esterna: striscia d'erba più scura.
-  const edge = AREAS[AREAS.length - 1].half;
-  g.strokeStyle = 'rgba(40,80,25,0.25)';
-  g.lineWidth = 1.2 * k;
-  g.strokeRect(toPx(-edge), toPx(-edge), edge * 2 * k, edge * 2 * k);
+  // 4) Lungo le staccionate erba un po' più scura; fuori dal territorio un filo
+  //    più spenta. Calcolato a bassa risoluzione e steso in "moltiplica".
+  const O = 1024, ok = O / (GROUND_HALF * 2);
+  const over = document.createElement('canvas');
+  over.width = over.height = O;
+  const og = over.getContext('2d');
+  const oimg = og.createImageData(O, O);
+  for (let j = 0; j < O; j++) {
+    for (let i = 0; i < O; i++) {
+      const x = (i + 0.5) / ok - GROUND_HALF, z = (j + 0.5) / ok - GROUND_HALF;
+      const id = zoneIdAt(x, z);
+      let f = 1;
+      if (id !== -1) {
+        const e = edgeDistAt(x, z);
+        if (e < 2.5) f = 0.86 + (e / 2.5) * 0.14;
+        if (id === OUTSIDE) f *= 0.94;
+      }
+      const o = (j * O + i) * 4;
+      oimg.data[o] = oimg.data[o + 1] = oimg.data[o + 2] = Math.round(f * 255);
+      oimg.data[o + 3] = 255;
+    }
+  }
+  og.putImageData(oimg, 0, 0);
+  g.globalCompositeOperation = 'multiply';
+  g.drawImage(over, 0, 0, S, S);
+  g.globalCompositeOperation = 'source-over';
 
   const colorTex = new THREE.CanvasTexture(color);
   colorTex.colorSpace = THREE.SRGBColorSpace;
@@ -206,7 +232,7 @@ export function createLandscape() {
 
   // Griglia polare: anelli fitti vicino al campo, larghi verso le montagne.
   const radial = 150, angular = 360;
-  const rMin = 195, rMax = 1350;
+  const rMin = GROUND_HALF - 1, rMax = 1350;
   const verts = [];
   const colors = [];
   const idx = [];
@@ -216,14 +242,17 @@ export function createLandscape() {
     for (let j = 0; j < angular; j++) {
       const a = (j / angular) * Math.PI * 2;
       const x = Math.cos(a) * r, z = Math.sin(a) * r;
-      verts.push(x, terrainHeight(x, z), z);
+      // Dentro il quadrato del terreno di gioco (angoli) il paesaggio scende
+      // di poco sotto: lo copre il terreno di gioco, senza sfarfallii.
+      const inside = GROUND_HALF - Math.max(Math.abs(x), Math.abs(z));
+      verts.push(x, terrainHeight(x, z) - Math.min(1, Math.max(0, inside) / 3) * 0.6, z);
     }
   }
   for (let i = 0; i < radial; i++) {
     for (let j = 0; j < angular; j++) {
       const a = i * angular + j, b = i * angular + ((j + 1) % angular);
       const c = (i + 1) * angular + j, d = (i + 1) * angular + ((j + 1) % angular);
-      idx.push(a, c, b, b, c, d);
+      idx.push(a, b, c, b, d, c); // antiorario visto dall'alto: faccia verso il cielo
     }
   }
   const geo = new THREE.BufferGeometry();
@@ -272,6 +301,86 @@ export function createLandscape() {
  * fatta di tanti ciuffi bitorzoluti; il colore varia per ciuffo e per "grappolo"
  * di foglie (macchie chiare dove batte la luce, scure all'interno).
  */
+/** Colore della chioma: verdi vivaci, e ogni tanto un albero autunnale arancio o rosso. */
+function treeTint(c, rng, autumn) {
+  const r = rng();
+  if (r < autumn * 0.45) return c.setHSL(0.06 + rng() * 0.03, 0.85, 0.55 + rng() * 0.1);  // arancio
+  if (r < autumn * 0.75) return c.setHSL(0.015 + rng() * 0.02, 0.8, 0.5 + rng() * 0.08); // rosso
+  if (r < autumn) return c.setHSL(0.12 + rng() * 0.03, 0.85, 0.58);                      // giallo
+  return c.setHSL(0.24 + rng() * 0.07, 0.62 + rng() * 0.15, 0.5 + rng() * 0.14);         // verdi
+}
+
+/** Texture 2×2 di ciuffi di foglie (chiari, la tinta arriva dal colore dell'albero). */
+function makeLeafClusterTexture() {
+  const S = 512, H = S / 2;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+  const rng = mulberry32(4242);
+  for (let cell = 0; cell < 4; cell++) {
+    const ox = (cell % 2) * H, oy = Math.floor(cell / 2) * H;
+    g.save();
+    g.beginPath();
+    g.rect(ox, oy, H, H);
+    g.clip();
+    const leaves = 120 + Math.floor(rng() * 30);
+    for (let i = 0; i < leaves; i++) {
+      // Le foglie si addensano al centro del ciuffo e diradano ai bordi.
+      const a = rng() * Math.PI * 2, d = Math.pow(rng(), 0.6) * H * 0.43;
+      const x = ox + H / 2 + Math.cos(a) * d, y = oy + H / 2 + Math.sin(a) * d;
+      const len = 16 + rng() * 14, wid = len * (0.42 + rng() * 0.12);
+      const rot = a + (rng() - 0.5) * 1.4;
+      const l = 175 + Math.floor(rng() * 80);
+      g.save();
+      g.translate(x, y);
+      g.rotate(rot);
+      g.fillStyle = `rgb(${l},${l},${Math.floor(l * 0.92)})`;
+      g.beginPath();
+      g.moveTo(-len * 0.5, 0);
+      g.quadraticCurveTo(0, -wid, len * 0.5, 0);
+      g.quadraticCurveTo(0, wid, -len * 0.5, 0);
+      g.fill();
+      g.strokeStyle = `rgba(60,60,50,0.35)`;
+      g.lineWidth = 1.2;
+      g.stroke();
+      g.strokeStyle = `rgba(255,255,240,0.35)`;
+      g.beginPath();
+      g.moveTo(-len * 0.45, 0);
+      g.lineTo(len * 0.4, 0);
+      g.stroke();
+      g.restore();
+    }
+    g.restore();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/** Corteccia: striature verticali chiare e scure. */
+function makeBarkTexture() {
+  const c = document.createElement('canvas');
+  c.width = 64; c.height = 256;
+  const g = c.getContext('2d');
+  const rng = mulberry32(77);
+  g.fillStyle = '#9c8068';
+  g.fillRect(0, 0, 64, 256);
+  for (let i = 0; i < 60; i++) {
+    const x = rng() * 64, w = 1 + rng() * 3;
+    g.fillStyle = rng() < 0.6 ? 'rgba(60,40,28,0.45)' : 'rgba(210,190,160,0.3)';
+    g.fillRect(x, 0, w, 256);
+  }
+  for (let i = 0; i < 40; i++) {
+    g.fillStyle = 'rgba(50,34,24,0.4)';
+    g.fillRect(rng() * 64, rng() * 256, 6 + rng() * 10, 1.5);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  return tex;
+}
+
 function treeGeometries(seed) {
   const rng = mulberry32(seed);
   // Tronco + rami principali (cilindri affusolati inclinati, uniti).
@@ -294,46 +403,82 @@ function treeGeometries(seed) {
     wood.push(b);
     limbs.push([Math.cos(a) * Math.sin(tilt) * len * -1, 2.7 + Math.cos(tilt) * len, Math.sin(a) * Math.sin(tilt) * len]);
   }
-  const trunkGeo = mergeGeometries(wood.map((g) => { g.deleteAttribute('uv'); return g; }));
-  // Chioma larga a ciuffi.
-  const blobs = [];
-  const centers = [[0, 5.3, 0, 2.0]];
+  const trunkGeo = mergeGeometries(wood);
+  // Chioma: un nucleo scuro a ciuffi (niente "buchi") ricoperto da centinaia
+  // di ciuffi di foglie (carte con texture di foglie) che sporgono verso
+  // l'esterno, con normali "a sfera" per una luce morbida e voluminosa.
+  const centers = [[0, 5.3, 0, 2.1]];
   for (const [x, y, z] of limbs) centers.push([x * 1.05, y + 0.6, z * 1.05, 1.5 + rng() * 0.5]);
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 4; i++) {
     const a = rng() * Math.PI * 2, r = 1.2 + rng() * 1.6;
     centers.push([Math.cos(a) * r, 4.4 + rng() * 1.8, Math.sin(a) * r, 1.2 + rng() * 0.6]);
   }
-  const lo = new THREE.Color(0x24561a), mid = new THREE.Color(0x4e8f2c), hi = new THREE.Color(0xa9d957), cc = new THREE.Color();
-  const col = [];
+  const blobs = [];
   for (const [x, y, z, r] of centers) {
-    const ico = new THREE.IcosahedronGeometry(r, 2);
+    const ico = new THREE.IcosahedronGeometry(r * 0.74, 1);
     ico.deleteAttribute('uv'); ico.deleteAttribute('normal');
     const g = mergeVertices(ico);
     const pa = g.attributes.position;
-    const ph = rng() * 10;
     for (let i = 0; i < pa.count; i++) {
       const v = new THREE.Vector3().fromBufferAttribute(pa, i);
-      const n = v.clone().normalize();
-      // bitorzoli: grappoli di foglie che sporgono
-      const bump = 1 + 0.16 * Math.sin(n.x * 6 + ph) * Math.sin(n.y * 7 + ph * 0.5) * Math.sin(n.z * 6 - ph) + 0.08 * Math.sin(n.x * 15 + n.z * 13 + ph);
-      v.multiplyScalar(bump);
+      v.multiplyScalar(0.9 + rng() * 0.2);
       v.y *= 0.82;
       pa.setXYZ(i, v.x + x, v.y + y, v.z + z);
     }
     blobs.push(g);
   }
   const crown = mergeGeometries(blobs);
-  const pos = crown.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const y = pos.getY(i), x = pos.getX(i), z = pos.getZ(i);
-    const t = smooth(3.0, 7.0, y);
-    const spot = 0.5 + 0.5 * Math.sin(x * 2.3 + z * 1.7) * Math.sin(y * 2.9 - x);
-    cc.copy(lo).lerp(mid, Math.min(1, t * 1.5)).lerp(hi, Math.max(0, t - 0.45) * 0.9 + spot * 0.25);
-    col.push(cc.r, cc.g, cc.b);
-  }
+  const shade = (y, k) => {
+    const t = smooth(3.0, 7.2, y);
+    return (0.42 + t * 0.5) * k;
+  };
+  const col = [];
+  const cpos = crown.attributes.position;
+  for (let i = 0; i < cpos.count; i++) { const v = shade(cpos.getY(i), 0.42); col.push(v, v, v); }
   crown.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   crown.computeVertexNormals();
-  return { trunk: trunkGeo, crown };
+
+  // Carte di foglie sulla superficie dei ciuffi.
+  const lp = [], ln = [], luv = [], lc = [], li = [];
+  const n = new THREE.Vector3(), t1 = new THREE.Vector3(), t2 = new THREE.Vector3(), c = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+  for (const [x, y, z, r] of centers) {
+    const cards = Math.round(22 + r * r * 8);
+    for (let k = 0; k < cards; k++) {
+      // Direzione a caso, più fitta in alto e ai lati che sotto.
+      n.set(rng() * 2 - 1, rng() * 1.6 - 0.45, rng() * 2 - 1).normalize();
+      c.set(x, y, z).addScaledVector(n, r * (0.62 + Math.sqrt(rng()) * 0.45));
+      c.y -= (c.y - y) * 0.18;
+      const size = 0.8 + rng() * 0.55;
+      // Il ciuffo è inclinato verso l'esterno e ruotato a caso nel suo piano.
+      t1.crossVectors(n, Math.abs(n.y) > 0.95 ? t2.set(1, 0, 0) : up).normalize();
+      t2.crossVectors(n, t1).normalize();
+      const spin = rng() * Math.PI * 2, cs = Math.cos(spin), sn = Math.sin(spin);
+      const ax = t1.clone().multiplyScalar(cs).addScaledVector(t2, sn).multiplyScalar(size);
+      const ay = t1.clone().multiplyScalar(-sn).addScaledVector(t2, cs).multiplyScalar(size);
+      // Leggera tinta per carta: luce più calda in alto, ombra sotto e dentro.
+      const depth = c.distanceTo(t2.set(x, y, z)) / r; // più dentro = più in ombra
+      const sh = shade(c.y, 0.95 + rng() * 0.25) * (0.7 + 0.3 * Math.max(0, n.y + 0.4)) * (0.6 + depth * 0.4);
+      const base = lp.length / 3;
+      const cell = Math.floor(rng() * 4), u0 = (cell % 2) * 0.5, v0 = Math.floor(cell / 2) * 0.5;
+      for (const [su, sv] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+        lp.push(c.x + ax.x * su + ay.x * sv, c.y + ax.y * su + ay.y * sv, c.z + ax.z * su + ay.z * sv);
+        // Normale sferica (dal centro della chioma), con un po' della normale del ciuffo.
+        const nx = (c.x + ax.x * su + ay.x * sv) - x * 0.6, ny = (c.y + ax.y * su + ay.y * sv) - (y + 0.4), nz = (c.z + ax.z * su + ay.z * sv) - z * 0.6;
+        const nl = Math.hypot(nx, ny, nz) || 1;
+        ln.push(nx / nl, ny / nl, nz / nl);
+        luv.push(u0 + (su + 1) * 0.25, v0 + (sv + 1) * 0.25);
+        lc.push(sh, sh, sh);
+      }
+      li.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+  }
+  const leaves = new THREE.BufferGeometry();
+  leaves.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3));
+  leaves.setAttribute('normal', new THREE.Float32BufferAttribute(ln, 3));
+  leaves.setAttribute('uv', new THREE.Float32BufferAttribute(luv, 2));
+  leaves.setAttribute('color', new THREE.Float32BufferAttribute(lc, 3));
+  leaves.setIndex(li);
+  return { trunk: trunkGeo, crown, leaves };
 }
 
 /**
@@ -354,9 +499,12 @@ export function createTrees(maxCount = 360, seed = 5, hedgeCount = 320) {
     hedge.push([x, y, z]);
   }
   maxCount += hedge.length;
-  const { trunk, crown } = treeGeometries(seed);
-  const trunkMesh = new THREE.InstancedMesh(trunk, softFog(new THREE.MeshStandardMaterial({ color: 0x6b4a2e, roughness: 0.9 }), 0.6), maxCount);
+  const { trunk, crown, leaves } = treeGeometries(seed);
+  const trunkMesh = new THREE.InstancedMesh(trunk, softFog(new THREE.MeshStandardMaterial({ map: makeBarkTexture(), color: 0xd2ad88, roughness: 0.9 }), 0.6), maxCount);
   const crownMesh = new THREE.InstancedMesh(crown, softFog(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), 0.6), maxCount);
+  const leafMesh = new THREE.InstancedMesh(leaves, softFog(new THREE.MeshStandardMaterial({
+    map: makeLeafClusterTexture(), vertexColors: true, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.8,
+  }), 0.6), maxCount);
   const m = new THREE.Matrix4();
   const tint = new THREE.Color();
   let placed = 0, guard = 0;
@@ -366,16 +514,20 @@ export function createTrees(maxCount = 360, seed = 5, hedgeCount = 320) {
     m.compose(new THREE.Vector3(x, y - 0.2, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rng() * 6.28), new THREE.Vector3(s, s * (0.85 + rng() * 0.3), s));
     trunkMesh.setMatrixAt(placed, m);
     crownMesh.setMatrixAt(placed, m);
-    crownMesh.setColorAt(placed, tint.setHSL(0.26 + rng() * 0.06, 0.5, 0.45 + rng() * 0.15));
+    leafMesh.setMatrixAt(placed, m);
+    treeTint(tint, rng, 0.05);
+    crownMesh.setColorAt(placed, tint);
+    leafMesh.setColorAt(placed, tint);
     placed++;
   }
   while (placed < maxCount && guard++ < maxCount * 20) {
     // Più fitti vicino al campo (sfondo ricco), radi verso le montagne.
-    const near = placed - hedge.length < (maxCount - hedge.length) * 0.35;
+    const near = placed - hedge.length < (maxCount - hedge.length) * 0.4;
     const ang = rng() * Math.PI * 2;
-    const dist = near ? 204 + rng() * 60 : 230 + Math.pow(rng(), 1.5) * 380;
+    const dist = near ? 130 + rng() * 150 : 240 + Math.pow(rng(), 1.5) * 380;
     const x = Math.cos(ang) * dist * (near ? 1.05 : 1), z = Math.sin(ang) * dist;
-    if (Math.max(Math.abs(x), Math.abs(z)) < GROUND_HALF - 4) continue;
+    // Fuori dal territorio, a qualche metro dalle staccionate.
+    if (zoneIdAt(x, z) !== OUTSIDE || (Math.max(Math.abs(x), Math.abs(z)) < GROUND_HALF && edgeDistAt(x, z) < 7)) continue;
     if (Math.hypot(x - LAKE.x, z - LAKE.z) < LAKE.r * 1.35) continue;
     const y = terrainHeight(x, z);
     if (y > 60) continue;
@@ -383,15 +535,18 @@ export function createTrees(maxCount = 360, seed = 5, hedgeCount = 320) {
     m.compose(new THREE.Vector3(x, y - 0.2, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rng() * 6.28), new THREE.Vector3(s, s * (0.85 + rng() * 0.35), s));
     trunkMesh.setMatrixAt(placed, m);
     crownMesh.setMatrixAt(placed, m);
-    crownMesh.setColorAt(placed, tint.setHSL(0.24 + rng() * 0.08, 0.55, 0.55 + rng() * 0.2));
+    leafMesh.setMatrixAt(placed, m);
+    treeTint(tint, rng, 0.22);
+    crownMesh.setColorAt(placed, tint);
+    leafMesh.setColorAt(placed, tint);
     placed++;
   }
-  trunkMesh.count = crownMesh.count = placed;
-  // Alberi lontani (oltre i 200 m): niente ombre, risparmiano milioni di triangoli.
-  trunkMesh.castShadow = crownMesh.castShadow = false;
-  crownMesh.receiveShadow = true;
+  trunkMesh.count = crownMesh.count = leafMesh.count = placed;
+  // Alberi fuori dal campo: niente ombre proiettate, risparmiano molti triangoli.
+  trunkMesh.castShadow = crownMesh.castShadow = leafMesh.castShadow = false;
+  crownMesh.receiveShadow = leafMesh.receiveShadow = true;
   crownMesh.userData.total = placed;
-  return { trunkMesh, crownMesh, total: placed };
+  return { trunkMesh, crownMesh, leafMesh, meshes: [trunkMesh, crownMesh, leafMesh], total: placed };
 }
 
 /** Massi e falesie stilizzate (grigie con "cappello" d'erba), come nel riferimento. */
@@ -403,9 +558,10 @@ export function createRocks(count = 40, seed = 9) {
   for (let i = 0; i < count; i++) {
     const ang = rng() * Math.PI * 2;
     const big = i < count * 0.3;
-    const dist = big ? 330 + rng() * 200 : 206 + rng() * 120;
+    const dist = big ? 330 + rng() * 200 : 200 + rng() * 120;
     const x = Math.cos(ang) * dist, z = Math.sin(ang) * dist;
     if (Math.hypot(x - LAKE.x, z - LAKE.z) < LAKE.r * 1.4) continue;
+    if (zoneIdAt(x, z) !== OUTSIDE || edgeDistAt(x, z) < 6) continue;
     const y = terrainHeight(x, z);
     const w = big ? 14 + rng() * 22 : 1.2 + rng() * 2.5;
     const h = big ? 18 + rng() * 30 : w * (0.5 + rng() * 0.5);

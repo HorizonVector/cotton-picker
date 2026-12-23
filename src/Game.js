@@ -3,17 +3,19 @@
  *   logica (GameSession, SaveSystem, Settings) ⇄ mondo 3D (World, FieldView, Fences...)
  *   ⇄ UI (menu, HUD) tramite StateMachine ed EventBus.
  *
- * Stati: MainMenu → Playing ⇄ Paused / SkillTree / Shop → MainMenu.
+ * Stati: MainMenu → Playing ⇄ Paused / SkillTree / Shop / Map → MainMenu.
  *  - MainMenu:  camera panoramica sul campo, nessuna partita attiva.
  *  - Playing:   controllo del giocatore, Pointer Lock attivo.
  *  - Paused:    simulazione FERMA (anche la ricrescita), menu di pausa.
  *  - SkillTree: menu abilità; il mondo continua (animazioni) ma giocatore e camera sono bloccati.
  *  - Shop:      chiosco attrezzi; come SkillTree.
+ *  - Map:       mappa del territorio (M); come SkillTree.
  */
 import * as THREE from 'three';
 import { EventBus } from './core/EventBus.js';
 import { StateMachine, GameState } from './core/StateMachine.js';
-import { GameSession } from './logic/GameSession.js';
+import { GameSession, SPAWN } from './logic/GameSession.js';
+import { zoneIdAt, canStand, fieldHeight, OUTSIDE, HUB } from './logic/Territory.js';
 import { SaveSystem, defaultStorage } from './logic/SaveSystem.js';
 import { loadSettings, saveSettings } from './logic/Settings.js';
 import { AREAS } from './config/balance.js';
@@ -28,6 +30,7 @@ import { Particles } from './world/Particles.js';
 import { PlayerController } from './world/PlayerController.js';
 import { ToolViewModel } from './world/ToolViewModel.js';
 import { Interaction } from './world/Interaction.js';
+import { MapScreen } from './ui/MapScreen.js';
 import { UIManager } from './ui/UIManager.js';
 import { HUD } from './ui/HUD.js';
 import { createMainMenu, createPauseMenu } from './ui/Menus.js';
@@ -64,6 +67,7 @@ export class Game {
     this.fences = new Fences(this.world.scene);
     this.particles = new Particles(this.world.scene);
     this.player = new PlayerController(this.camera, this.input);
+    this.player.groundAt = fieldHeight;
     this.viewModel = new ToolViewModel(this.camera);
 
     // --- UI ---
@@ -142,11 +146,15 @@ export class Game {
     const preset = QUALITY_PRESETS[this.settings.quality];
     this.fieldView = new FieldView(this.world.scene, session.field);
     this.fieldView.setQuality(preset);
-    this.fieldView.onVanishStart = (d) => this.particles.puff(new THREE.Vector3(d.x, 0.5, d.z), 12);
+    this.fieldView.onVanishStart = (d) => this.particles.puff(new THREE.Vector3(d.x, (d.y || 0) + 0.5, d.z), 12);
     this.world.setField(session.field, preset.groundTexture);
     this.fences.sync(session);
     this.interaction = new Interaction({ camera: this.camera, session, fieldView: this.fieldView, fences: this.fences });
     if (!preview) {
+      // Salvataggi vecchi: se la posizione è fuori dal territorio o in un'area
+      // chiusa (le aree hanno cambiato forma) si riparte dalla piazza.
+      const z = zoneIdAt(session.player.x, session.player.z);
+      if (z === OUTSIDE || (z !== HUB && !session.isAreaUnlocked(z))) session.player = { ...SPAWN };
       this.player.setState(session.player);
       this.viewModel.equip(session.toolbox.equipped);
     }
@@ -279,6 +287,16 @@ export class Game {
       exit: () => { this.skillMenu = null; },
     });
 
+    this.sm.register(S.Map, {
+      enter: () => {
+        this.input.unlock();
+        this.mapScreen = new MapScreen({ session: this.session, player: this.player, onClose: () => this.sm.go(GameState.Playing) });
+        this.ui.show(this.mapScreen.el);
+      },
+      update: (dt) => this._updateWorldOnly(dt),
+      exit: () => { this.mapScreen = null; },
+    });
+
     this.sm.register(S.Shop, {
       enter: () => {
         this.input.unlock();
@@ -356,6 +374,7 @@ export class Game {
           else if (performance.now() - this.pausedAt > 250) this.sm.go(S.Playing);
           break;
         case S.SkillTree:
+        case S.Map:
         case S.Shop: this.sm.go(S.Playing); break;
         case S.MainMenu: if (this.subScreen) this.subScreen(); break;
       }
@@ -365,6 +384,12 @@ export class Game {
       if (e.defaultPrevented || this.ui.modalOpen) return;
       if (this.sm.is(S.Playing)) this.sm.go(S.SkillTree);
       else if (this.sm.is(S.SkillTree)) this.sm.go(S.Playing);
+    });
+
+    this.input.onKey('KeyM', (e) => {
+      if (e.defaultPrevented || this.ui.modalOpen) return;
+      if (this.sm.is(S.Playing)) this.sm.go(S.Map);
+      else if (this.sm.is(S.Map)) this.sm.go(S.Playing);
     });
 
     this.input.onKey('KeyE', () => {
@@ -463,11 +488,18 @@ export class Game {
     this.interaction.harvesting = false;
   }
 
+  /** Movimento permesso da (x0, z0) a (x1, z1)? Staccionate e cancelli delle zone. */
+  _canStand = (x0, z0, x1, z1) => {
+    const from = zoneIdAt(x0, z0);
+    if (from === OUTSIDE) return true; // non dovrebbe succedere: lascia rientrare
+    return canStand(x1, z1, from, (a) => this.session.isAreaUnlocked(a));
+  };
+
   _updatePlaying(dt) {
     const s = this.session;
     const locked = this.input.locked;
     if (locked) this.player.look();
-    this.player.update(dt, { moveSpeed: s.stats.moveSpeed, boundsHalf: s.boundsHalf, colliders: this.world.colliders });
+    this.player.update(dt, { moveSpeed: s.stats.moveSpeed, canStand: this._canStand, colliders: this.world.colliders });
     s.player = this.player.getState();
     s.update(dt);
     const holding = this.input.isDown('KeyE') || (locked && this.input.isMouseDown(0));

@@ -9,6 +9,7 @@ import { StateMachine, GameState } from '../src/core/StateMachine.js';
 import { Backpack } from '../src/logic/Backpack.js';
 import { FieldState, generatePlantPositions, areaIndexAt } from '../src/logic/FieldState.js';
 import { GameSession } from '../src/logic/GameSession.js';
+import { zoneAt, zoneIdAt, canStand, fieldHeight, territory, boundaryLines, GATES, HUB, OUTSIDE } from '../src/logic/Territory.js';
 import { SaveSystem, MemoryStorage } from '../src/logic/SaveSystem.js';
 import { sanitizeSettings, loadSettings, saveSettings, DEFAULT_SETTINGS } from '../src/logic/Settings.js';
 
@@ -39,7 +40,7 @@ test('il campo è deterministico, fitto e con il numero di piante previsto', () 
     assert.equal(a.length / 2, def.plants, `area ${def.id}`);
     for (let k = 0; k < a.length; k += 2) assert.equal(areaIndexAt(a[k], a[k + 1]), i);
   });
-  // Piante vicine: la maggior parte ha un vicino entro 1 m (file fitte).
+  // Piante vicine: la maggior parte ha un vicino entro 1 m (campo fitto, senza radure).
   const p = generatePlantPositions(0, 5);
   let close = 0;
   for (let i = 0; i < p.length; i += 2) {
@@ -52,7 +53,6 @@ test('il campo è deterministico, fitto e con il numero di piante previsto', () 
 
 test('aree piene: 2.000 / 15.000 / 40.000 / 70.000 piante, 5 batuffoli ciascuna', () => {
   for (let i = 1; i < AREAS.length; i++) {
-    assert.ok(AREAS[i].half > AREAS[i - 1].half);
     assert.ok(AREAS[i].plants > AREAS[i - 1].plants);
   }
   assert.deepEqual(AREAS.map((a) => a.plants), [2000, 15000, 40000, 70000]);
@@ -62,7 +62,7 @@ test('aree piene: 2.000 / 15.000 / 40.000 / 70.000 piante, 5 batuffoli ciascuna'
 
 test('ricerca delle piante vicine con la griglia = ricerca esaustiva', () => {
   const f = new FieldState(9);
-  for (const [x, z, r] of [[25, 25, 2.5], [-40, 5, 4], [0, -100, 3.2], [170, 170, 6]]) {
+  for (const [x, z, r] of [[25, 25, 2.5], [-40, 5, 4], [0, -100, 3.2], [-120, 90, 6], [60, 30, 3]]) {
     const fast = [];
     f.forEachNear(x, z, r, (a, i) => fast.push(`${a}:${i}`));
     const slow = [];
@@ -166,7 +166,7 @@ test('il cotone raccolto si accumula e apre il cancello successivo', () => {
   assert.ok(events.some(([t, p]) => t === 'gateReady' && p.areaId === 2));
   assert.equal(s.openGate(3).reason, 'previousLocked');
   assert.ok(s.openGate(2).ok);
-  assert.equal(s.boundsHalf, AREAS[1].half);
+  assert.ok(s.isAreaUnlocked(1));
   assert.equal(s.openGate(2).reason, 'already');
 });
 
@@ -251,4 +251,58 @@ test('macchina a stati: solo transizioni permesse', () => {
   assert.ok(sm.go(GameState.Playing));
   assert.ok(sm.go(GameState.Paused));
   assert.ok(sm.go(GameState.MainMenu));
+});
+
+test('territorio: piazza al centro, 4 zone confinanti, un cancello per area sul lato della piazza', () => {
+  assert.equal(zoneIdAt(0, 0), HUB);
+  assert.equal(zoneIdAt(400, 0), OUTSIDE);
+  const t = territory();
+  // Zone di dimensioni crescenti, proporzionate alle piante.
+  t.zones.forEach((z, i) => {
+    const perPlant = z.area / AREAS[i].plants;
+    assert.ok(perPlant > 0.75 && perPlant < 1.1, `area ${i + 1}: ${perPlant}`);
+  });
+  // Ogni cancello sta tra la piazza e la sua area.
+  for (const g of GATES) {
+    assert.equal(zoneIdAt(g.x - g.nx * 0.5, g.z - g.nz * 0.5), HUB);
+    assert.equal(zoneIdAt(g.x + g.nx * 0.5, g.z + g.nz * 0.5), g.area);
+  }
+  // Confini: ogni area confina con la piazza; le polilinee non sono vuote.
+  const lines = boundaryLines();
+  for (let a = 0; a < 4; a++) assert.ok(lines.some((l) => l.a === HUB && l.b === a && l.pts.length > 4));
+  // La forma esatta e la griglia concordano quasi ovunque.
+  let same = 0, n = 0;
+  for (let x = -200; x <= 200; x += 7) for (let z = -200; z <= 200; z += 7) { n++; if (zoneAt(x, z) === zoneIdAt(x, z)) same++; }
+  assert.ok(same / n > 0.99);
+});
+
+test('movimento: dalla piazza si entra in un\'area solo dal suo cancello aperto', () => {
+  const open = new Set([0]);
+  const isOpen = (a) => open.has(a);
+  const g = GATES[1]; // Area 2 (est)
+  // Davanti al cancello chiuso: non si passa.
+  assert.ok(!canStand(g.x + 0.4, g.z, HUB, isOpen));
+  open.add(1);
+  assert.ok(canStand(g.x + 0.4, g.z, HUB, isOpen));
+  // Lontano dal cancello la staccionata blocca anche se l'area è aperta.
+  assert.ok(!canStand(g.x + 0.3, g.z + 8, HUB, isOpen));
+  // Area 1 aperta dall'inizio, dal varco sud.
+  assert.ok(canStand(0, GATES[0].z + 0.4, HUB, isOpen));
+});
+
+test('colline: piazza piana, fuori il terreno sale e scende senza pendii ripidi', () => {
+  assert.equal(fieldHeight(0, 0), 0);
+  assert.equal(fieldHeight(18, -18), 0);
+  let min = Infinity, max = -Infinity, steep = 0;
+  for (let x = -210; x <= 210; x += 3) {
+    for (let z = -210; z <= 210; z += 3) {
+      const h = fieldHeight(x, z);
+      min = Math.min(min, h); max = Math.max(max, h);
+      const slope = Math.hypot(fieldHeight(x + 1, z) - h, fieldHeight(x, z + 1) - h);
+      if (slope > 0.45) steep++;
+    }
+  }
+  assert.ok(max > 3 && min < -1, `rilievo ${min}..${max}`);
+  assert.ok(max < 12 && min > -8);
+  assert.equal(steep, 0);
 });

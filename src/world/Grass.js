@@ -5,7 +5,7 @@
  * Nel vertex shader ogni filo viene riportato alla copia più vicina al giocatore
  * di una griglia periodica (wrap): la posizione nel mondo resta stabile mentre
  * cammini, e i fili lontani sfumano. Una maschera (cotta insieme al terreno)
- * toglie l'erba da hub, viottoli e prode del cotone.
+ * toglie l'erba dalla piazza; una texture di altezze la posa sulle colline.
  * Fisica "finta" ma convincente: i fili entro ~1 m dal giocatore vengono spinti
  * via e schiacciati, poi tornano su quando ti allontani.
  */
@@ -49,6 +49,7 @@ export class Grass {
       uPlayer: { value: new THREE.Vector2(9999, 9999) },
       uTile: { value: 40 },
       uMask: { value: null },
+      uHeight: { value: null },
       uGroundHalf: { value: GROUND_HALF },
     };
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
@@ -57,7 +58,7 @@ export class Grass {
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>
           uniform float uTime; uniform vec2 uCenter; uniform vec2 uPlayer; uniform float uTile;
-          uniform sampler2D uMask; uniform float uGroundHalf;`)
+          uniform sampler2D uMask; uniform sampler2D uHeight; uniform float uGroundHalf;`)
         .replace('#include <project_vertex>', `
           vec4 instRoot = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
           // Copia del filo più vicina al centro (giocatore): posizione stabile nel mondo.
@@ -81,7 +82,8 @@ export class Grass {
           vec2 bendXZ = pdir * push * 0.32 * hy;
           local.y *= h * (1.0 - push * 0.6 * hy);
           local.xz *= max(h, 0.0001);
-          vec3 worldPos = vec3(wp.x, 0.0, wp.y) + local + vec3(wind.x + bendXZ.x, 0.0, wind.y + bendXZ.y) * h;
+          float gy = texture2D(uHeight, muv).r;
+          vec3 worldPos = vec3(wp.x, gy, wp.y) + local + vec3(wind.x + bendXZ.x, 0.0, wind.y + bendXZ.y) * h;
           vec4 mvPosition = viewMatrix * vec4(worldPos, 1.0);
           gl_Position = projectionMatrix * mvPosition;
         `);
@@ -110,6 +112,10 @@ export class Grass {
     }
     this.mesh.instanceMatrix.needsUpdate = true;
     this.uniforms.uTile.value = tile;
+  }
+
+  setHeight(tex) {
+    this.uniforms.uHeight.value = tex;
   }
 
   setMask(tex) {

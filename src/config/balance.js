@@ -141,11 +141,11 @@ export function toolUpgradeCost(tool, level) {
 }
 
 /**
- * Aree del campo: anelli quadrati concentrici attorno all'hub centrale.
- * L'area i occupa la fascia tra `half` dell'area precedente (o HUB_HALF) e il proprio `half`.
- * plants: numero di piante, che riempiono tutta la fascia in file fitte;
+ * Aree del campo (v0.6): zone confinanti di un unico territorio dal contorno
+ * irregolare, attorno alla piazza centrale (forma in logic/Territory.js).
+ * Ogni area ha un solo cancello, sul lato della piazza.
+ * plants: numero di piante, sparse in modo naturale su tutta la zona;
  * stock:  batuffoli per pianta (il cotone NON ricresce: pianta vuota = pianta sparita).
- * `half` è dimensionato perché le file contengano `plants` piante (vedi FieldState).
  *
  * CRITERIO DI SBLOCCO (esplicito): il cotone raccolto si accumula. Il cancello
  * dell'area N+1 si apre quando il cotone raccolto in totale raggiunge `unlockAt`,
@@ -154,10 +154,10 @@ export function toolUpgradeCost(tool, level) {
  */
 export const HUB_HALF = 19; // v0.5: piazza molto più grande, con la grande quercia al centro
 export const AREA_DEFS = [
-  { id: 1, name: 'Campo del Nonno', half: 32, plants: 2000, stock: 5 },
-  { id: 2, name: 'Valle Bianca', half: 70, plants: 15000, stock: 5 },
-  { id: 3, name: 'Piana del Sole', half: 121, plants: 40000, stock: 5 },
-  { id: 4, name: 'Distesa Infinita', half: 176, plants: 70000, stock: 5 },
+  { id: 1, name: 'Campo del Nonno', plants: 2000, stock: 5 },
+  { id: 2, name: 'Valle Bianca', plants: 15000, stock: 5 },
+  { id: 3, name: 'Piana del Sole', plants: 40000, stock: 5 },
+  { id: 4, name: 'Distesa Infinita', plants: 70000, stock: 5 },
 ];
 export const UNLOCK_RATIO = 0.7;
 

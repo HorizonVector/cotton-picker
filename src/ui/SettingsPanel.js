@@ -30,6 +30,7 @@ const CONTROLS = [
   ['Raccogli (tieni premuto)', ['E', 'Click']],
   ['Interagisci (vendi, chiosco, cancelli)', ['E']],
   ['Menu abilità', ['TAB']],
+  ['Mappa', ['M']],
   ['Pausa', ['ESC']],
 ];
 

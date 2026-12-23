@@ -4,81 +4,72 @@
  * Ogni pianta ha `stock` batuffoli (0..area.stock). Il cotone NON ricresce:
  * quando una pianta arriva a 0 è "esaurita" e sparisce dal campo.
  *
- * Disposizione: come in un vero campo, le piante stanno in FILE fitte
- * (ROW_SPACING tra le file, PLANT_SPACING sulla fila) che riempiono tutta
- * l'area, lasciando liberi solo i viottoli verso i cancelli. Le dimensioni
- * delle aree (balance.js) sono calcolate perché ci stiano `plants` piante;
- * le poche celle in eccesso vengono saltate in modo uniforme (niente radure).
+ * Disposizione (v0.6): le piante riempiono tutta la zona dell'area (vedi
+ * Territory) su una trama a nido d'ape "scossa" a caso: sparse e naturali,
+ * ma senza radure. Il passo della trama si adatta perché le piante siano
+ * esattamente `plants`; le poche in eccesso vengono saltate a caso.
  * Una griglia spaziale (GRID_CELL) rende veloce trovare le piante vicine
  * anche con oltre 100.000 piante.
  * Tutto è deterministico dal seme: il salvataggio memorizza solo seme + stock.
  */
-import { AREAS, HUB_HALF } from '../config/balance.js';
+import { AREAS } from '../config/balance.js';
+import { territory, zoneIdAt, fieldHeight, GATES, TERRITORY_HALF } from './Territory.js';
 import { mulberry32 } from './random.js';
+import { makeNoise } from './noise.js';
 
-export const ROW_SPACING = 1.2;    // distanza tra le file (asse z): ci si cammina in mezzo
-export const PLANT_SPACING = 0.7;  // distanza tra piante sulla stessa fila (asse x)
-export const PATH_HALF = 2.5;      // metà larghezza dei viottoli lungo gli assi
-const EDGE_MARGIN = 1.8;           // distanza minima da recinzioni e bordo hub
+export { makeNoise };
+
+const EDGE_MARGIN = 1.6;           // distanza minima dalle staccionate
+const GATE_CLEAR = 4;              // spazio libero davanti al cancello
+const JITTER = 0.62;               // quanto ogni pianta si sposta dalla trama regolare
 export const GRID_CELL = 4;        // lato (m) delle celle della griglia spaziale
-
-/** Rumore "value noise" 2D liscio, deterministico dal seme. */
-export function makeNoise(seed) {
-  const hash = (ix, iz) => {
-    let h = (Math.imul(ix, 374761393) + Math.imul(iz, 668265263) + Math.imul(seed, 2246822519)) | 0;
-    h = Math.imul(h ^ (h >>> 13), 1274126177);
-    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-  };
-  const smooth = (t) => t * t * (3 - 2 * t);
-  const value = (x, z) => {
-    const ix = Math.floor(x), iz = Math.floor(z);
-    const fx = smooth(x - ix), fz = smooth(z - iz);
-    const a = hash(ix, iz), b = hash(ix + 1, iz), c = hash(ix, iz + 1), d = hash(ix + 1, iz + 1);
-    return a + (b - a) * fx + (c - a) * fz + (a - b - c + d) * fx * fz;
-  };
-  // Due ottave: appezzamenti grandi (~14 m) con bordi irregolari.
-  return (x, z) => value(x / 14, z / 14) * 0.75 + value(x / 5, z / 5) * 0.25;
-}
 
 /** Restituisce un Float32Array [x0, z0, x1, z1, ...] con le posizioni delle piante dell'area. */
 export function generatePlantPositions(areaIndex, seed) {
   const area = AREAS[areaIndex];
-  const inner = areaIndex === 0 ? HUB_HALF : AREAS[areaIndex - 1].half;
-  const cells = (spacing) => {
+  const t = territory();
+  const gate = GATES[areaIndex];
+  // Rotazione della "trama" diversa per area: niente file allineate agli assi.
+  const rot = 0.35 + areaIndex * 0.9;
+  const cr = Math.cos(rot), sr = Math.sin(rot);
+  const R = t.half * 1.42;
+  const ok = (x, z) => {
+    const i = Math.floor((x + t.half) / t.cell), j = Math.floor((z + t.half) / t.cell);
+    if (i < 0 || j < 0 || i >= t.n || j >= t.n) return false;
+    const k = j * t.n + i;
+    return t.ids[k] === areaIndex && t.dist[k] >= EDGE_MARGIN && Math.hypot(x - gate.x, z - gate.z) > GATE_CLEAR;
+  };
+  const cells = (s) => {
     const rng = mulberry32((seed ^ Math.imul(areaIndex + 1, 0x9e3779b1)) >>> 0);
     const cand = [];
-    for (let z = -area.half + EDGE_MARGIN; z <= area.half - EDGE_MARGIN; z += ROW_SPACING) {
-      // Ogni fila ha un piccolo sfasamento, come una semina reale.
-      const rowShift = rng() * spacing;
-      for (let x = -area.half + EDGE_MARGIN + rowShift; x <= area.half - EDGE_MARGIN; x += spacing) {
-        const jx = x + (rng() - 0.5) * 0.16;
-        const jz = z + (rng() - 0.5) * 0.1;
-        const m = Math.max(Math.abs(jx), Math.abs(jz));
-        if (m < inner + EDGE_MARGIN || m > area.half - EDGE_MARGIN) continue;
-        if (Math.abs(jx) < PATH_HALF || Math.abs(jz) < PATH_HALF) continue; // viottoli verso i cancelli
-        cand.push({ x: jx, z: jz, k: rng() });
+    const rowH = s * 0.866; // trama a nido d'ape, poi "scossa": distribuzione naturale ma senza buchi
+    for (let v = -R, row = 0; v <= R; v += rowH, row++) {
+      const off = (row % 2) * s * 0.5;
+      for (let u = -R + off; u <= R; u += s) {
+        const ju = u + (rng() - 0.5) * s * JITTER, jv = v + (rng() - 0.5) * rowH * JITTER;
+        const x = ju * cr - jv * sr, z = ju * sr + jv * cr;
+        const k = rng();
+        if (ok(x, z)) cand.push({ x, z, k });
       }
     }
     return cand;
   };
-  // La distanza tra le piante lungo la fila si adatta all'area, così le celle
-  // sono quasi esattamente quante le piante: il campo è pieno e uniforme,
-  // senza radure né "buchi" verdi.
-  let spacing = PLANT_SPACING;
-  let cand = cells(spacing);
-  for (let it = 0; it < 6 && cand.length > area.plants * 1.003; it++) {
-    spacing *= (cand.length / area.plants) * 0.999;
-    cand = cells(spacing);
+  // Il passo della trama si adatta all'area, così le piante sono esattamente
+  // `area.plants` e riempiono tutta la zona in modo uniforme.
+  const zoneArea = t.zones[areaIndex].area;
+  let s = Math.sqrt((zoneArea * 0.95) / area.plants / 0.866);
+  let cand = cells(s);
+  for (let it = 0; it < 8 && (cand.length < area.plants || cand.length > area.plants * 1.004); it++) {
+    s *= Math.sqrt(cand.length / area.plants) * (cand.length < area.plants ? 0.997 : 0.9995);
+    cand = cells(s);
   }
-  while (cand.length < area.plants && spacing > 0.3) {
-    spacing *= 0.998;
-    cand = cells(spacing);
+  while (cand.length < area.plants) {
+    s *= 0.997;
+    cand = cells(s);
   }
-  // Le pochissime celle in più (meno dello 0,3%) vengono saltate a caso, sparse.
-  const want = Math.min(area.plants, cand.length);
-  const chosen = cand.length > want ? [...cand].sort((a, b) => a.k - b.k).slice(0, want) : cand;
-  // Ordine per fila (z, poi x): comodo per il debug e stabile.
-  chosen.sort((a, b) => a.z - b.z || a.x - b.x);
+  // Le pochissime piante in più vengono saltate a caso, sparse.
+  const chosen = cand.length > area.plants ? [...cand].sort((p, q) => p.k - q.k).slice(0, area.plants) : cand;
+  chosen.sort((p, q) => p.z - q.z || p.x - q.x);
   const out = new Float32Array(chosen.length * 2);
   chosen.forEach((c, i) => {
     out[i * 2] = c.x;
@@ -87,12 +78,9 @@ export function generatePlantPositions(areaIndex, seed) {
   return out;
 }
 
-/** Indice dell'area (0-based) che contiene il punto (x, z), oppure -1 se nell'hub. */
+/** Indice dell'area (0-based) che contiene il punto (x, z); −1 nella piazza, −2 fuori dal territorio. */
 export function areaIndexAt(x, z) {
-  const m = Math.max(Math.abs(x), Math.abs(z));
-  if (m < HUB_HALF) return -1;
-  for (let i = 0; i < AREAS.length; i++) if (m < AREAS[i].half) return i;
-  return AREAS.length - 1;
+  return zoneIdAt(x, z);
 }
 
 export class FieldState {
@@ -101,7 +89,9 @@ export class FieldState {
     this.areas = AREAS.map((def, i) => {
       const positions = generatePlantPositions(i, this.seed);
       const n = positions.length / 2;
-      return { def, positions, count: n, stock: new Uint8Array(n).fill(def.stock), collected: 0, grid: buildGrid(positions, def.half) };
+      const heights = new Float32Array(n);
+      for (let k = 0; k < n; k++) heights[k] = fieldHeight(positions[k * 2], positions[k * 2 + 1]);
+      return { def, positions, heights, count: n, stock: new Uint8Array(n).fill(def.stock), collected: 0, grid: buildGrid(positions, TERRITORY_HALF) };
     });
   }
 

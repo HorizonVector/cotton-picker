@@ -76,11 +76,6 @@ export class GameSession {
     return AREAS.find((a) => a.id === id);
   }
 
-  /** Mezzo lato del quadrato in cui il giocatore può muoversi. */
-  get boundsHalf() {
-    return this.highestArea.half;
-  }
-
   /** Cotone raccolto in totale (si accumula, anche se poi viene venduto). */
   get collected() {
     return this.field.collected;

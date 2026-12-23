@@ -52,6 +52,7 @@ Se chiudi la finestra con modifiche non salvate, il gioco chiede conferma.
 | **E** o **click sinistro** (tieni premuto) | Raccogli il cotone dalla pianta mirata |
 | **E** | Vendi al punto vendita · apri il chiosco · usa una chiave al cancello |
 | **TAB** | Menu Abilità |
+| **M** | Mappa del territorio |
 | **ESC** | Menu di pausa (Salva, Impostazioni, Torna al menu) |
 
 L'elenco dei comandi è anche nelle Impostazioni, scheda **Comandi**.
@@ -76,8 +77,18 @@ L'elenco dei comandi è anche nelle Impostazioni, scheda **Comandi**.
    rispetto alla quota (70% del cotone delle aree già aperte). Raggiunta la quota, premi **E** al cancello.
 7. In basso a sinistra vedi la **percentuale di cotone raccolto** su tutti i campi (635.000 batuffoli:
    2.000 piante nell'Area 1, 15.000 nella 2, 40.000 nella 3 e 70.000 nella 4).
-8. Il tempo scorre: **alba, mattina, pomeriggio, tramonto e notte** (l'orologio è sotto i soldi).
-   Una giornata dura 20 minuti, la notte passa più in fretta e i lampioni della piazza si accendono.
+8. Con **M** apri la mappa: vedi le aree, i loro nomi, quali sono ancora chiuse (lucchetto) e dove sei.
+
+## Novità v0.6
+
+* Sparita la **fascia chiara all'orizzonte**: il paesaggio lontano era disegnato "al rovescio".
+* Terreno **tutto verde** (niente più terra marrone) e **colline** che salgono e scendono; la piazza resta piana.
+* Le aree sono **zone dal contorno irregolare** di un unico territorio, con **un solo cancello**
+  ciascuna sul lato della piazza (Area 1 a sud, 2 a est, 3 a nord, 4 a ovest).
+* Piante di cotone **sparse in modo naturale**, sempre 2.000 / 15.000 / 40.000 / 70.000.
+* **Mappa** con il tasto **M**: nomi delle aree, lucchetti su quelle da sbloccare, la tua posizione.
+* Interfaccia con i **colori del tramonto** del menu (pesca, prugna, arancio).
+* Alberi molto più **folti e dettagliati**, alcuni autunnali.
 
 ## Grafica
 
@@ -97,8 +108,8 @@ Piante di cotone realistiche (fusto curvo e affusolato, rami ad arco, capsule a 
 batuffoli a 4 spicchi lisci) con tre livelli di dettaglio in base alla distanza.
 La **piazza centrale** è lastricata in pietra (texture ad alta risoluzione) con pozzo, panchine,
 carretto, bacheca, fioriere e lampioni, con forme squadrate e smussate.
-L'interfaccia è pulita: pannelli crema arrotondati, schede e pulsanti a pillola verde chiaro
-(quello attivo/principale arancio), interruttori e cursori verde scuro, selettori ◀ valore ▶.
+L'interfaccia è pulita: pannelli color pesca chiaro arrotondati, schede e pulsanti a pillola pesca
+(quello attivo/principale arancio), interruttori e cursori color prugna, selettori ◀ valore ▶.
 Ogni schermata entra con un'animazione fluida (sale dal basso fino al centro). Le impostazioni
 sono divise in schede: **Gioco, Schermo, Grafica, Audio, Comandi**. Il menu iniziale ha come
 sfondo un dipinto del campo di cotone (`public/menu-bg.jpg`) con il logo "Cotton Picker" in SVG.

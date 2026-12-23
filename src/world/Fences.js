@@ -1,21 +1,23 @@
 /**
- * Fences – staccionate e cancelli tra le aree.
+ * Fences – staccionate e cancelli delle zone (v0.6).
  *
- * Il confine dell'area N separa l'area N dalla N+1; su ogni lato c'è un cancello
- * a due ante dove arriva il viottolo. Il cartello sopra il cancello mostra il
+ * Le staccionate seguono i confini curvi tra le zone del territorio (vedi
+ * logic/Territory.js): tra la piazza e ogni area, tra un'area e l'altra e
+ * lungo il bordo esterno. Salgono e scendono con le colline.
+ * Ogni area ha UN SOLO cancello, sul lato della piazza. Il cartello mostra il
  * COTONE RACCOLTO rispetto alla quota necessaria (es. "312 / 441"): quando la
- * quota è raggiunta il cartello diventa verde e con E il cancello si apre
- * (le ante ruotano, poi la staccionata si abbassa nel terreno).
- * Il confine dell'ultima area è il bordo del campo e non si apre mai.
+ * quota è raggiunta il cartello diventa verde e con E le ante si aprono.
+ * Le staccionate restano: si entra e si esce dalle aree solo dal cancello.
  */
 import * as THREE from 'three';
 import { AREAS } from '../config/balance.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { makeSignTexture, makePlanksTexture } from './textures.js';
 import { mulberry32 } from '../logic/random.js';
+import { boundaryLines, fieldHeight, GATES, GATE_HALF, HUB } from '../logic/Territory.js';
 
-const GATE_HALF = 2.6;
-
+const POST_STEP = 2.3;
+const GAP = GATE_HALF + 0.15;
 function drawGateSign(canvas, area, progress, ready) {
   const g = canvas.getContext('2d');
   const W = canvas.width, H = canvas.height;
@@ -51,241 +53,299 @@ function drawGateSign(canvas, area, progress, ready) {
 export class Fences {
   constructor(scene) {
     this.scene = scene;
-    this.boundaries = [];
+    this.group = new THREE.Group();
     const wood = new THREE.MeshStandardMaterial({ map: makePlanksTexture('#8a5a33', 3), roughness: 0.9 });
     const gateMat = new THREE.MeshStandardMaterial({ map: makePlanksTexture('#b0532f', 6), roughness: 0.8 });
-    // Pali squadrati con cappello a piramide (forme meno tondeggianti).
     const darkWood = new THREE.MeshStandardMaterial({ map: makePlanksTexture('#5e3a20', 3, [1, 1], 7), roughness: 0.85 });
     const braceWood = new THREE.MeshStandardMaterial({ map: makePlanksTexture('#9a6a40', 3, [2, 1], 8), roughness: 0.9 });
     const iron = new THREE.MeshStandardMaterial({ color: 0x3a3632, metalness: 0.6, roughness: 0.5 });
+    this.mats = { wood, gateMat, darkWood, braceWood, iron };
+
+    // ---- Tracciato: polilinee dei confini, spezzate nei varchi dei cancelli ----
+    const segments = [];
+    for (const line of boundaryLines()) {
+      const gate = line.a === HUB ? GATES[line.b] : null;
+      if (!gate) { segments.push(line.pts); continue; }
+      // Il tratto si interrompe nel varco e riprende dall'altro palo del cancello.
+      const gatePost = (sgn) => [gate.x + gate.nz * sgn * GAP, gate.z - gate.nx * sgn * GAP];
+      let cur = [];
+      let inGap = false;
+      for (const p of line.pts) {
+        const along = (p[0] - gate.x) * gate.nz - (p[1] - gate.z) * gate.nx;
+        const across = (p[0] - gate.x) * gate.nx + (p[1] - gate.z) * gate.nz;
+        const gap = Math.abs(across) < 0.6 && Math.abs(along) < GAP;
+        if (gap && !inGap) {
+          if (cur.length) cur.push(gatePost(Math.sign(along) || 1));
+          if (cur.length > 1) segments.push(cur);
+          cur = [];
+        } else if (!gap && inGap) {
+          cur = [gatePost(Math.sign(along) || 1)];
+        }
+        inGap = gap;
+        if (!gap) cur.push(p);
+      }
+      if (cur.length > 1) segments.push(cur);
+    }
+
+    // ---- Pali e campate lungo ogni tratto ----
+    const rng = mulberry32(900);
+    const posts = new Map();
+    const spans = [];
+    const addPost = (x, z) => {
+      const key = `${Math.round(x * 4)},${Math.round(z * 4)}`;
+      if (!posts.has(key)) posts.set(key, [x, fieldHeight(x, z), z]);
+      return posts.get(key);
+    };
+    for (const seg of segments) {
+      const pts = resample(seg, POST_STEP);
+      let prev = null;
+      for (const [x, z] of pts) {
+        const p = addPost(x, z);
+        if (prev && prev !== p) spans.push([prev, p]);
+        prev = p;
+      }
+    }
+
+    // Pali (instanced): leggere differenze di altezza e rotazione, come una
+    // staccionata vera; cappello a piramide e un anello di ferro.
     const postGeo = new RoundedBoxGeometry(0.18, 1.4, 0.18, 1, 0.025);
     postGeo.translate(0, 0.7, 0);
     const capGeo = new THREE.ConeGeometry(0.16, 0.18, 4);
     capGeo.rotateY(Math.PI / 4);
     const bandGeo = new THREE.BoxGeometry(0.2, 0.04, 0.2);
-    const railGeo = new THREE.BoxGeometry(1, 0.11, 0.045); // migliaia di campate: geometria leggera
+    const railGeo = new THREE.BoxGeometry(1, 0.11, 0.045);
     const nailGeo = new THREE.CylinderGeometry(0.012, 0.012, 0.012, 6).rotateX(Math.PI / 2);
+    const postList = [...posts.values()];
+    const postMesh = new THREE.InstancedMesh(postGeo, wood, postList.length);
+    const capMesh = new THREE.InstancedMesh(capGeo, darkWood, postList.length);
+    const bandMesh = new THREE.InstancedMesh(bandGeo, iron, postList.length);
+    const mtx = new THREE.Matrix4(), q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), sc = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+    const v = new THREE.Vector3();
+    postList.forEach(([x, y, z], k) => {
+      const hk = 0.94 + rng() * 0.1;
+      q.setFromAxisAngle(up, rng() * Math.PI);
+      postMesh.setMatrixAt(k, mtx.compose(v.set(x, y - 0.15, z), q, sc.set(1, hk + 0.1, 1)));
+      capMesh.setMatrixAt(k, mtx.compose(v.set(x, y + 1.4 * hk + 0.08, z), q, sc.set(1, 1, 1)));
+      bandMesh.setMatrixAt(k, mtx.compose(v.set(x, y + 1.2 * hk, z), q, sc.set(1, 1, 1)));
+    });
+    postMesh.castShadow = capMesh.castShadow = true;
+    this.group.add(postMesh, capMesh, bandMesh);
 
-    AREAS.forEach((area, i) => {
-      const next = AREAS[i + 1];
-      const half = area.half;
-      const group = new THREE.Group();
-      // Pali (instanced): leggere differenze di altezza e rotazione, come una
-      // staccionata vera; cappello a piramide e un anello di ferro.
-      const rng = mulberry32(900 + i);
-      const ts = [];
-      for (let t = -half; t <= half + 0.01; t += 2.2) if (Math.abs(t) >= GATE_HALF + 0.5) ts.push(t);
-      const posts = [];
-      for (const t of ts) posts.push([t, -half], [t, half], [-half, t], [half, t]);
-      const postMesh = new THREE.InstancedMesh(postGeo, wood, posts.length);
-      const capMesh = new THREE.InstancedMesh(capGeo, darkWood, posts.length);
-      const bandMesh = new THREE.InstancedMesh(bandGeo, iron, posts.length);
-      const mtx = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
-      posts.forEach(([x, z], k) => {
-        const hk = 0.94 + rng() * 0.1;
-        q.setFromAxisAngle(up, (rng() - 0.5) * 0.25);
-        postMesh.setMatrixAt(k, mtx.compose(new THREE.Vector3(x, 0, z), q, sc.set(1, hk, 1)));
-        capMesh.setMatrixAt(k, mtx.compose(new THREE.Vector3(x, 1.4 * hk + 0.08, z), q, sc.set(1, 1, 1)));
-        bandMesh.setMatrixAt(k, mtx.compose(new THREE.Vector3(x, 1.2 * hk, z), q, sc.set(1, 1, 1)));
-      });
-      postMesh.castShadow = capMesh.castShadow = true;
-      group.add(postMesh, capMesh, bandMesh);
-
-      // Campate tra un palo e l'altro: tre traverse a tavola (un po' storte) e
-      // una croce di Sant'Andrea; chiodi sulle traverse.
-      const spans = [];
-      for (let k = 0; k < ts.length - 1; k++) {
-        const t0 = ts[k], t1 = ts[k + 1];
-        if (t0 < 0 && t1 > 0) continue; // varco del cancello
-        const c = (t0 + t1) / 2, len = t1 - t0;
-        spans.push([c, -half, 0, len], [c, half, 0, len], [-half, c, Math.PI / 2, len], [half, c, Math.PI / 2, len]);
-      }
-      const railMesh = new THREE.InstancedMesh(railGeo, wood, spans.length * 3);
-      const braceMesh = new THREE.InstancedMesh(railGeo, braceWood, spans.length * 2);
-      const nailMesh = new THREE.InstancedMesh(nailGeo, iron, spans.length * 6);
-      let r = 0, bi = 0, ni = 0;
-      const e = new THREE.Euler();
-      for (const [x, z, ry, len] of spans) {
-        const along = new THREE.Vector3(Math.cos(ry), 0, -Math.sin(ry));
-        const out = new THREE.Vector3(Math.sin(ry), 0, Math.cos(ry)).multiplyScalar(0.11 * (z === half || x === half ? 1 : -1));
-        for (const y of [0.38, 0.78, 1.15]) {
-          e.set(0, ry, (rng() - 0.5) * 0.035);
-          q.setFromEuler(e);
-          railMesh.setMatrixAt(r++, mtx.compose(new THREE.Vector3(x + out.x, y + (rng() - 0.5) * 0.03, z + out.z), q, sc.set(len + 0.12, 1, 1)));
-          for (const sgn of [-1, 1]) {
-            const p = new THREE.Vector3(x, y, z).addScaledVector(along, sgn * len / 2).addScaledVector(out, 1.45);
-            nailMesh.setMatrixAt(ni++, mtx.compose(p, q.identity(), sc.set(1, 1, 1)));
-          }
-        }
-        const diag = Math.hypot(len, 0.77), ang = Math.atan2(0.77, len);
+    // Campate: tre traverse a tavola (un po' storte) che seguono il pendio,
+    // una croce di Sant'Andrea e i chiodi.
+    const railMesh = new THREE.InstancedMesh(railGeo, wood, spans.length * 3);
+    const braceMesh = new THREE.InstancedMesh(railGeo, braceWood, spans.length * 2);
+    const nailMesh = new THREE.InstancedMesh(nailGeo, iron, spans.length * 6);
+    let r = 0, bi = 0, ni = 0;
+    const X = new THREE.Vector3(1, 0, 0), Z = new THREE.Vector3(0, 0, 1);
+    const dir = new THREE.Vector3(), mid = new THREE.Vector3(), out = new THREE.Vector3(), p = new THREE.Vector3();
+    for (const [a, b] of spans) {
+      dir.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+      const len = dir.length();
+      if (len < 0.3) continue;
+      dir.divideScalar(len);
+      const base = new THREE.Quaternion().setFromUnitVectors(X, dir);
+      out.set(-dir.z, 0, dir.x).normalize().multiplyScalar(0.11);
+      mid.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+      for (const y of [0.38, 0.78, 1.15]) {
+        q.copy(base).multiply(q2.setFromAxisAngle(Z, (rng() - 0.5) * 0.035));
+        railMesh.setMatrixAt(r++, mtx.compose(p.copy(mid).add(out).setY(mid.y + y + (rng() - 0.5) * 0.03), q, sc.set(len + 0.12, 1, 1)));
         for (const sgn of [-1, 1]) {
-          e.set(0, ry, sgn * ang, 'YXZ');
-          q.setFromEuler(e);
-          braceMesh.setMatrixAt(bi++, mtx.compose(new THREE.Vector3(x - out.x * 0.6, 0.77, z - out.z * 0.6), q, sc.set(diag, 0.8, 0.8)));
+          p.copy(mid).addScaledVector(dir, (sgn * len) / 2).addScaledVector(out, 1.45);
+          p.y += y;
+          nailMesh.setMatrixAt(ni++, mtx.compose(p, base, sc.set(1, 1, 1)));
         }
       }
-      railMesh.castShadow = braceMesh.castShadow = true;
-      group.add(railMesh, braceMesh, nailMesh);
-
-      // Cancelli a due ante + arco con cartello.
-      const gatesDef = [
-        { x: 0, z: -half, ry: 0 }, { x: 0, z: half, ry: Math.PI },
-        { x: -half, z: 0, ry: Math.PI / 2 }, { x: half, z: 0, ry: -Math.PI / 2 },
-      ];
-      let canvas = null, signTex = null;
-      if (next) {
-        canvas = document.createElement('canvas');
-        canvas.width = 640;
-        canvas.height = 256;
-        signTex = new THREE.CanvasTexture(canvas);
-        signTex.colorSpace = THREE.SRGBColorSpace;
-        signTex.anisotropy = 4;
-      } else {
-        signTex = makeSignTexture([{ text: 'CONFINE DEL CAMPO', size: 52 }, { text: 'Oltre non si coltiva', size: 32, weight: 'normal' }]);
+      const diag = Math.hypot(len, 0.77), ang = Math.atan2(0.77, len);
+      for (const sgn of [-1, 1]) {
+        q.copy(base).multiply(q2.setFromAxisAngle(Z, sgn * ang));
+        braceMesh.setMatrixAt(bi++, mtx.compose(p.copy(mid).addScaledVector(out, -0.6).setY(mid.y + 0.77), q, sc.set(diag, 0.8, 0.8)));
       }
-      const signMat = new THREE.MeshStandardMaterial({ map: signTex, emissive: 0x222222, emissiveMap: signTex });
-      const doors = [];
-      const plankGeo = new RoundedBoxGeometry(GATE_HALF / 6 - 0.025, 1.3, 0.07, 1, 0.015);
+    }
+    railMesh.count = r; braceMesh.count = bi; nailMesh.count = ni;
+    railMesh.castShadow = braceMesh.castShadow = true;
+    this.group.add(railMesh, braceMesh, nailMesh);
+    scene.add(this.group);
+
+    // ---- Un cancello per area, sul lato della piazza ----
+    this.gates = GATES.map((g) => this._buildGate(g));
+  }
+
+  _buildGate(g) {
+    const { wood, gateMat, darkWood, iron } = this.mats;
+    const area = AREAS[g.area];
+    const first = g.area === 0;
+    let canvas = null, signTex;
+    if (!first) {
+      canvas = document.createElement('canvas');
+      canvas.width = 640;
+      canvas.height = 256;
+      signTex = new THREE.CanvasTexture(canvas);
+      signTex.colorSpace = THREE.SRGBColorSpace;
+      signTex.anisotropy = 4;
+    } else {
+      signTex = makeSignTexture([{ text: `AREA 1 · ${area.name.toUpperCase()}`, size: 46 }, { text: 'Benvenuto! Si comincia da qui', size: 30, weight: 'normal' }]);
+    }
+    const signMat = new THREE.MeshStandardMaterial({ map: signTex, emissive: 0x222222, emissiveMap: signTex });
+    const plankGeo = new RoundedBoxGeometry(GATE_HALF / 6 - 0.025, 1.3, 0.07, 1, 0.015);
     const doorRailGeo = new RoundedBoxGeometry(GATE_HALF - 0.05, 0.13, 0.05, 1, 0.015);
     const hingeGeo = new THREE.BoxGeometry(GATE_HALF * 0.3, 0.07, 0.02);
     const gatePostGeo = new RoundedBoxGeometry(0.32, 3.4, 0.32, 2, 0.04);
     const gateCapGeo = new THREE.ConeGeometry(0.28, 0.32, 4).rotateY(Math.PI / 4);
-      for (const g of gatesDef) {
-        const pivot = new THREE.Group();
-        pivot.position.set(g.x, 0, g.z);
-        pivot.rotation.y = g.ry;
-        for (const sx of [-1, 1]) {
-          const post = new THREE.Mesh(gatePostGeo, wood);
-          post.position.set(sx * (GATE_HALF + 0.15), 1.7, 0);
-          post.castShadow = true;
-          pivot.add(post);
-          const pcap = new THREE.Mesh(gateCapGeo, darkWood);
-          pcap.position.set(sx * (GATE_HALF + 0.15), 3.62, 0);
-          pivot.add(pcap);
-          // Anta: cerniera sul palo laterale.
-          const hinge = new THREE.Group();
-          hinge.position.set(sx * GATE_HALF, 0, 0);
-          // Anta a doghe verticali con traverse e cerniere di ferro.
-          const door = new THREE.Group();
-          door.position.set(-sx * GATE_HALF / 2, 0.8, 0);
-          const nPl = 6, plW = GATE_HALF / nPl;
-          for (let k = 0; k < nPl; k++) {
-            const pl = new THREE.Mesh(plankGeo, gateMat);
-            pl.position.set(-GATE_HALF / 2 + plW * (k + 0.5), (k % 2) * 0.03, 0);
-            pl.castShadow = true;
-            door.add(pl);
-          }
-          for (const y of [-0.45, 0.45]) {
-            const rail = new THREE.Mesh(doorRailGeo, wood);
-            rail.position.set(0, y, 0.06);
-            door.add(rail);
-            const hg = new THREE.Mesh(hingeGeo, iron);
-            hg.position.set(sx * GATE_HALF * 0.38, y, 0.09);
-            door.add(hg);
-          }
-          hinge.add(door);
-          const brace = new THREE.Mesh(new THREE.BoxGeometry(GATE_HALF * 1.05, 0.08, 0.1), wood);
-          brace.position.set(-sx * GATE_HALF / 2, 0.8, 0.02);
-          brace.rotation.z = sx * 0.42;
-          hinge.add(brace);
-          hinge.userData.side = sx;
-          pivot.add(hinge);
-          doors.push(hinge);
-        }
-        const beam = new THREE.Mesh(new THREE.BoxGeometry(GATE_HALF * 2 + 0.7, 0.18, 0.18), wood);
-        beam.position.y = 3.3;
-        beam.castShadow = true;
-        pivot.add(beam);
-        const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 1.36), signMat);
-        sign.position.set(0, 2.55, 0.12);
-        const back = sign.clone();
-        back.rotation.y = Math.PI;
-        back.position.z = -0.12;
-        pivot.add(sign, back);
-        group.add(pivot);
+    const doors = [];
+    const pivot = new THREE.Group();
+    pivot.position.set(g.x, fieldHeight(g.x, g.z), g.z);
+    pivot.rotation.y = g.ry;
+    for (const sx of [-1, 1]) {
+      const post = new THREE.Mesh(gatePostGeo, wood);
+      post.position.set(sx * (GATE_HALF + 0.15), 1.7, 0);
+      post.castShadow = true;
+      pivot.add(post);
+      const pcap = new THREE.Mesh(gateCapGeo, darkWood);
+      pcap.position.set(sx * (GATE_HALF + 0.15), 3.62, 0);
+      pivot.add(pcap);
+      // Anta a doghe verticali con traverse e cerniere di ferro, incernierata sul palo.
+      const hinge = new THREE.Group();
+      hinge.position.set(sx * GATE_HALF, 0, 0);
+      const door = new THREE.Group();
+      door.position.set(-sx * GATE_HALF / 2, 0.8, 0);
+      const nPl = 6, plW = GATE_HALF / nPl;
+      for (let k = 0; k < nPl; k++) {
+        const pl = new THREE.Mesh(plankGeo, gateMat);
+        pl.position.set(-GATE_HALF / 2 + plW * (k + 0.5), (k % 2) * 0.03, 0);
+        pl.castShadow = true;
+        door.add(pl);
       }
-
-      scene.add(group);
-      this.boundaries.push({
-        areaId: next ? next.id : null,
-        area: next,
-        half,
-        group,
-        doors,
-        canvas,
-        signTex,
-        gates: gatesDef.map((g) => new THREE.Vector3(g.x, 0, g.z)),
-        open: false,
-        opening: false,
-        t: 0,
-        lastKey: '',
-      });
-    });
+      for (const y of [-0.45, 0.45]) {
+        const rail = new THREE.Mesh(doorRailGeo, wood);
+        rail.position.set(0, y, 0.06);
+        door.add(rail);
+        const hg = new THREE.Mesh(hingeGeo, iron);
+        hg.position.set(sx * GATE_HALF * 0.38, y, 0.09);
+        door.add(hg);
+      }
+      hinge.add(door);
+      const brace = new THREE.Mesh(new THREE.BoxGeometry(GATE_HALF * 1.05, 0.08, 0.1), wood);
+      brace.position.set(-sx * GATE_HALF / 2, 0.8, 0.02);
+      brace.rotation.z = sx * 0.42;
+      hinge.add(brace);
+      hinge.userData.side = sx;
+      pivot.add(hinge);
+      doors.push(hinge);
+    }
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(GATE_HALF * 2 + 0.7, 0.18, 0.18), wood);
+    beam.position.y = 3.3;
+    beam.castShadow = true;
+    pivot.add(beam);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 1.36), signMat);
+    sign.position.set(0, 2.55, 0.12);
+    const back = sign.clone();
+    back.rotation.y = Math.PI;
+    back.position.z = -0.12;
+    pivot.add(sign, back);
+    this.scene.add(pivot);
+    return {
+      areaIndex: g.area, areaId: area.id, area, x: g.x, z: g.z, pivot, doors, canvas, signTex,
+      open: first, opening: false, t: 0, lastKey: '',
+    };
   }
 
   /** Aggiorna i cartelli con il cotone raccolto (solo quando cambia). */
   refreshSigns(session) {
-    for (const b of this.boundaries) {
-      if (!b.areaId || b.open) continue;
-      const progress = session.gateProgress(b.areaId);
-      const ready = session.canOpen(b.areaId);
+    for (const g of this.gates) {
+      if (!g.canvas || g.open) continue;
+      const progress = session.gateProgress(g.areaId);
+      const ready = session.canOpen(g.areaId);
       const key = `${progress.collected}/${ready}`;
-      if (key === b.lastKey) continue;
-      b.lastKey = key;
-      drawGateSign(b.canvas, b.area, progress, ready);
-      b.signTex.needsUpdate = true;
+      if (key === g.lastKey) continue;
+      g.lastKey = key;
+      drawGateSign(g.canvas, g.area, progress, ready);
+      g.signTex.needsUpdate = true;
     }
   }
 
   /** Allinea la grafica allo stato della sessione (all'avvio o dopo un caricamento). */
   sync(session) {
-    for (const b of this.boundaries) {
-      if (!b.areaId) continue;
-      b.open = session.unlocked.has(b.areaId);
-      b.opening = false;
-      b.group.visible = !b.open;
-      b.group.position.y = 0;
-      b.doors.forEach((d) => (d.rotation.y = 0));
-      b.lastKey = '';
+    for (const g of this.gates) {
+      g.open = session.unlocked.has(g.areaId);
+      g.opening = false;
+      g.doors.forEach((d) => (d.rotation.y = g.open ? d.userData.side * OPEN_ANGLE : 0));
+      g.lastKey = '';
+      if (g.open && g.canvas) drawOpenSign(g.canvas, g.area);
+      if (g.canvas) g.signTex.needsUpdate = true;
     }
     this.refreshSigns(session);
   }
 
-  /** Avvia l'animazione di apertura: le ante ruotano, poi la staccionata scende. */
+  /** Avvia l'animazione di apertura: le ante ruotano verso l'area. */
   open(areaId) {
-    const b = this.boundaries.find((x) => x.areaId === areaId);
-    if (!b || b.open) return;
-    b.open = true;
-    b.opening = true;
-    b.t = 0;
+    const g = this.gates.find((x) => x.areaId === areaId);
+    if (!g || g.open) return;
+    g.open = true;
+    g.opening = true;
+    g.t = 0;
+    if (g.canvas) {
+      drawOpenSign(g.canvas, g.area);
+      g.signTex.needsUpdate = true;
+    }
   }
 
   update(dt) {
-    for (const b of this.boundaries) {
-      if (!b.opening) continue;
-      b.t += dt;
-      const swing = Math.min(1, b.t / 1.2);
+    for (const g of this.gates) {
+      if (!g.opening) continue;
+      g.t += dt;
+      const swing = Math.min(1, g.t / 1.2);
       const ease = 1 - Math.pow(1 - swing, 3);
-      for (const d of b.doors) d.rotation.y = d.userData.side * ease * 1.75;
-      const sink = Math.max(0, (b.t - 1.6) / 1.6);
-      b.group.position.y = -Math.min(1, sink) * 4;
-      if (sink >= 1) {
-        b.opening = false;
-        b.group.visible = false;
-      }
+      for (const d of g.doors) d.rotation.y = d.userData.side * ease * OPEN_ANGLE;
+      if (swing >= 1) g.opening = false;
     }
   }
 
   /** Cancello chiuso più vicino entro `maxDist`: { areaId, distance } oppure null. */
   nearestClosedGate(pos, maxDist) {
     let best = null;
-    for (const b of this.boundaries) {
-      if (b.open) continue;
-      for (const g of b.gates) {
-        const d = Math.hypot(g.x - pos.x, g.z - pos.z);
-        if (d <= maxDist && (!best || d < best.distance)) best = { areaId: b.areaId, distance: d };
-      }
+    for (const g of this.gates) {
+      if (g.open) continue;
+      const d = Math.hypot(g.x - pos.x, g.z - pos.z);
+      if (d <= maxDist && (!best || d < best.distance)) best = { areaId: g.areaId, distance: d };
     }
     return best;
   }
+}
+
+const OPEN_ANGLE = 1.75;
+
+/** Cartello di un cancello già aperto: solo il nome dell'area. */
+function drawOpenSign(canvas, area) {
+  const g = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  g.fillStyle = '#f6ead0';
+  g.fillRect(0, 0, W, H);
+  g.lineWidth = 14;
+  g.strokeStyle = '#6b4423';
+  g.strokeRect(7, 7, W - 14, H - 14);
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillStyle = '#3a2410';
+  g.font = 'bold 48px "Trebuchet MS", system-ui, sans-serif';
+  g.fillText(`AREA ${area.id}`, W / 2, 90);
+  g.font = 'bold 40px "Trebuchet MS", system-ui, sans-serif';
+  g.fillText(area.name.toUpperCase(), W / 2, 160);
+}
+
+/** Ricampiona una polilinea con punti a passo ~`step` (estremi inclusi). */
+function resample(pts, step) {
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  const L = cum[cum.length - 1];
+  const n = Math.max(1, Math.round(L / step));
+  const out = [];
+  let j = 0;
+  for (let k = 0; k <= n; k++) {
+    const d = (L * k) / n;
+    while (j < pts.length - 2 && cum[j + 1] < d) j++;
+    const t = cum[j + 1] > cum[j] ? (d - cum[j]) / (cum[j + 1] - cum[j]) : 0;
+    out.push([pts[j][0] + (pts[j + 1][0] - pts[j][0]) * t, pts[j][1] + (pts[j + 1][1] - pts[j][1]) * t]);
+  }
+  return out;
 }

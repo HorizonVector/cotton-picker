@@ -47,13 +47,21 @@ Le transizioni permesse sono elencate in `core/StateMachine.js`; le altre vengon
 
 ## Mondo, aree e cancelli
 
-* Mappa a **anelli quadrati concentrici** attorno all'hub centrale (chiosco + punto vendita).
-  Area 1: lato 54 m, Area 2: 136 m, Area 3: 240 m, Area 4: 352 m (terreno di gioco 400×400 m).
+* **Territorio a zone** (v0.6, `logic/Territory.js`): un'unica macchia dal contorno irregolare
+  attorno alla piazza (quadrata, 38 m di lato), divisa in 4 zone confinanti con confini curvi:
+  Area 1 piccola e tondeggiante a sud, Area 2 a est, Area 3 a nord, Area 4 a ovest che gira fin
+  dietro l'Area 1. I confini nascono dall'angolo polare deformato da un rumore liscio; il bordo
+  esterno ha un raggio diverso per zona con gobbe e rientranze. Una griglia di 0,5 m (zona di ogni
+  cella + distanza dal confine) serve a piante, movimento, staccionate, mappa e texture del terreno.
+* **Un solo cancello per area**, sul lato della piazza. Le staccionate seguono tutti i confini
+  (`boundaryLines()`: polilinee estratte dalla griglia e ammorbidite) e salgono e scendono con le
+  colline. `canStand()` blocca il passaggio tra zone diverse tranne nel varco di un cancello aperto.
+* **Colline** (`fieldHeight`): piazza piana, poi il terreno sale e scende di qualche metro
+  (−6…+10 m, mai ripido). Terreno di gioco 480×480 m a griglia di 2 m; l'erba legge le altezze da
+  una texture; piante, staccionate e giocatore seguono la stessa funzione.
   Oltre: campagna coltivata con fattorie, colline, montagne e lago.
-* Piante in **file fitte** (1,2 m tra le file, circa 0,7 m sulla fila) che riempiono tutta l'area
-  (restano liberi i viottoli verso i cancelli). La distanza sulla fila si adatta a ogni area
-  perché le celle siano quasi esattamente quante le piante: nessuna radura o "buco" verde;
-  le poche celle in più (<0,3%) sono saltate a caso, sparse: 2.000 / 15.000 / 40.000 / 70.000 piante,
+* Piante **sparse in modo naturale**: trama a nido d'ape ruotata e "scossa" a caso, con il passo
+  adattato a ogni zona perché le piante siano esattamente 2.000 / 15.000 / 40.000 / 70.000,
   5 batuffoli ciascuna (635.000 batuffoli in tutto). Una griglia spaziale (celle di 4 m) trova
   in tempo costante le piante vicine al giocatore.
 * Ogni pianta ha `stock` batuffoli; il cotone **non ricresce**: a 0 la pianta sparisce con un'animazione.
@@ -76,9 +84,12 @@ Le transizioni permesse sono elencate in `core/StateMachine.js`; le altre vengon
   Oscillazione/scossa: solo le piante animate riscrivono le proprie matrici.
 * Erba: tappeto di fili istanziati che segue il giocatore (posizioni stabili nel mondo tramite wrap
   nel vertex shader), vento e piegatura vicino al giocatore, maschera cotta insieme al terreno.
-* Terreno di gioco: texture disegnata su canvas per ogni partita (prato, viottoli, prode), 4096 px su Medio/Alto.
+* Terreno di gioco: texture disegnata su canvas per ogni partita (solo prato e piazza, erba più scura lungo le staccionate), 4096 px su Medio/Alto.
 * Piazza: lastricato 2048 px, legno 1024 px, texture procedurali condivise (cache) e RoundedBox.
-* Paesaggio lontano con nebbia attenuata (`softFog`) per non perdere le montagne.
+* Paesaggio lontano con nebbia attenuata (`softFog`) per non perdere le montagne. I triangoli sono
+  orientati verso il cielo (fino alla v0.5 erano invertiti e all'orizzonte si vedeva una fascia chiara).
+* Alberi dello sfondo: tronco con corteccia, nucleo scuro e centinaia di ciuffi di foglie per chioma
+  (carte con texture di foglie e normali "a sfera"); qualche albero autunnale arancio o rosso.
 * Post-processing (Medio/Alto): correzione colore; Alto aggiunge il bloom.
 
 ## Salvataggio

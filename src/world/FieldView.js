@@ -170,7 +170,7 @@ export class FieldView {
     const pos = this.field.areas[a].positions;
     _e.set(P.tx[i], P.rot[i], P.tz[i]);
     _q.setFromEuler(_e);
-    return out.compose(_p.set(pos[i * 2], 0, pos[i * 2 + 1]), _q, _s.setScalar(P.scale[i]));
+    return out.compose(_p.set(pos[i * 2], this.field.areas[a].heights[i], pos[i * 2 + 1]), _q, _s.setScalar(P.scale[i]));
   }
 
   /** Matrice mondo del batuffolo k della pianta, data la matrice della pianta. */
@@ -270,7 +270,7 @@ export class FieldView {
       c.far.setMatrixAt(this.plants[a].local[i], this._zero());
       c.far.instanceMatrix.needsUpdate = true;
       const pos = this.field.areas[a].positions;
-      this.onVanishStart?.({ x: pos[i * 2], z: pos[i * 2 + 1] });
+      this.onVanishStart?.({ x: pos[i * 2], y: this.field.areas[a].heights[i], z: pos[i * 2 + 1] });
     }
   }
 
@@ -359,7 +359,7 @@ export class FieldView {
         const wobble = Math.sin(k * 30) * 0.08 * (1 - k);
         quat.setFromEuler(_e.set(P.tx[v.i] + wobble, P.rot[v.i] + e * 2.5, P.tz[v.i] + wobble));
         const sc = P.scale[v.i];
-        m.compose(pos.set(p[v.i * 2], -e * 0.5, p[v.i * 2 + 1]), quat, scl.set(sc * (1 + k * 0.15) * (1 - e), sc * (1 - e), sc * (1 + k * 0.15) * (1 - e)));
+        m.compose(pos.set(p[v.i * 2], this.field.areas[v.a].heights[v.i] - e * 0.5, p[v.i * 2 + 1]), quat, scl.set(sc * (1 + k * 0.15) * (1 - e), sc * (1 - e), sc * (1 + k * 0.15) * (1 - e)));
         mesh.setMatrixAt(c.near.skelOf[j], m);
       }
       touched.add(mesh);
@@ -373,9 +373,9 @@ export class FieldView {
   _applyPose(c, a, i, ax, az, touched) {
     const j = this.plants[a].local[i];
     const p = this.field.areas[a].positions;
-    const x = p[i * 2], z = p[i * 2 + 1];
+    const x = p[i * 2], z = p[i * 2 + 1], y = this.field.areas[a].heights[i];
     const rot = new THREE.Matrix4().makeRotationFromEuler(_e.set(ax, 0, az));
-    const pivot = new THREE.Matrix4().makeTranslation(x, 0, z).multiply(rot).multiply(new THREE.Matrix4().makeTranslation(-x, 0, -z));
+    const pivot = new THREE.Matrix4().makeTranslation(x, y, z).multiply(rot).multiply(new THREE.Matrix4().makeTranslation(-x, -y, -z));
     const pm = this.plantMatrix(a, i, new THREE.Matrix4()).premultiply(pivot);
     const mesh = c.near.skelMeshOf[j];
     mesh.setMatrixAt(c.near.skelOf[j], pm);
@@ -426,7 +426,7 @@ export class FieldView {
     if (!targets || !targets.length) return;
     const ring = (r, [a, i]) => {
       const p = this.field.areas[a].positions;
-      r.position.set(p[i * 2], 0.04, p[i * 2 + 1]);
+      r.position.set(p[i * 2], this.field.areas[a].heights[i] + 0.04, p[i * 2 + 1]);
       r.visible = true;
     };
     ring(this.mainRing, targets[0]);
